@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"tonelab/backend/daw"
 )
@@ -224,8 +225,6 @@ func (t *Tools) Call(name string, args json.RawMessage) Result {
 	}
 }
 
-// track_id is decoded loosely because models quote numbers. Rejecting a
-// correct answer over its quotes fails the user for the model's formatting.
 // Planned is what a changing tool returns in preview: what it would do, said
 // plainly enough for a user to accept or reject before anything happens.
 type Planned struct {
@@ -276,7 +275,33 @@ func (t *Tools) listTracks() Result {
 	if err != nil {
 		return failure("daw_command_failed", "Could not read the project's tracks from the DAW.")
 	}
+	for i := range tracks {
+		tracks[i].Name = asName(tracks[i].Name)
+	}
 	return Result{Value: tracks}
+}
+
+// maxNameLength bounds text that comes from the project rather than from the
+// user or from us. A track name is long enough at this; anything longer is
+// either an accident or an attempt to fit a message where a name goes.
+const maxNameLength = 80
+
+// asName makes project text safe to hand a model as data. Line breaks and
+// control characters are what let a name be laid out as an instruction, and
+// the allowlist and undo already bound what a fooled model could do; this
+// removes the easy way of fooling it.
+func asName(raw string) string {
+	var out strings.Builder
+	for _, r := range raw {
+		if unicode.IsControl(r) {
+			r = ' '
+		}
+		out.WriteRune(r)
+		if out.Len() >= maxNameLength {
+			break
+		}
+	}
+	return strings.TrimSpace(out.String())
 }
 
 // coerce turns what the model sent into what the parameter takes, or explains
@@ -521,11 +546,9 @@ func (t *Tools) setParam(args json.RawMessage) Result {
 	return Result{Value: t.confirm(track, *decoded.ParamName, value)}
 }
 
-// domainFailure maps the DAW layer's sentinels onto codes. Each is a different
-// recovery for the agent: rename, pick another track, clamp, resend, or wait.
-// domainFailureFor is domainFailure with the context to be useful about a
-// name that does not exist. A refusal that lists what does exist turns a lost
-// turn into a corrected one, and the list is already at hand.
+// domainFailureFor maps the DAW layer's sentinels onto codes, each a different
+// recovery for the agent. An unknown name gets the list of names that exist:
+// a refusal that names the alternatives turns a lost turn into a corrected one.
 func (t *Tools) domainFailureFor(name string, err error) Result {
 	if errors.Is(err, daw.ErrUnknownParam) {
 		return failure("param_not_found", fmt.Sprintf(
