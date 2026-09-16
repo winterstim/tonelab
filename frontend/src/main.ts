@@ -625,6 +625,11 @@ function iconFor(tool: string): string {
         case "list_tracks": return "list";
         case "get_param": return "read";
         case "set_param": return "set";
+        case "set_fx_param": return "set";
+        case "get_fx_param": return "read";
+        case "list_fx": return "list";
+        case "find_params": return "list";
+        case "search": return "list";
         case "undo": return "undo";
         default: return "settings";
     }
@@ -651,6 +656,21 @@ function describeStep(tool: string, args: string, outcome: string, failed: boole
         case "undo":
             said = "Asked the DAW to undo";
             break;
+        case "list_fx":
+            said = `Looked up the effects on track ${track}`;
+            break;
+        case "find_params":
+            said = `Searched track ${track} for "${parsed.query ?? ""}"`;
+            break;
+        case "search":
+            said = `Searched the web for "${parsed.query ?? ""}"`;
+            break;
+        case "get_fx_param":
+            said = `Read ${fxTarget(outcome, parsed)} on track ${track}`;
+            break;
+        case "set_fx_param":
+            said = `Set ${fxTarget(outcome, parsed)} on track ${track} to ${format(parsed.value)}`;
+            break;
         default:
             said = tool;
     }
@@ -659,6 +679,16 @@ function describeStep(tool: string, args: string, outcome: string, failed: boole
         return `${said}, refused${reason ? `: ${reason}` : ""}`;
     }
     return said;
+}
+
+// The call carries positions and the outcome carries names; a person wants
+// the names, so they are taken from the outcome when the call succeeded.
+function fxTarget(outcome: string, parsed: any): string {
+    const value = parse(outcome).value ?? {};
+    if (value.fx_name && value.name) {
+        return `${value.name} on ${value.fx_name}`;
+    }
+    return `effect ${parsed.fx_id ?? "?"} parameter ${parsed.param_id ?? "?"}`;
 }
 
 function parse(text: string): any {
@@ -678,6 +708,16 @@ let settingsTouched = false;
 el("settings").addEventListener("input", () => {
     settingsTouched = true;
 });
+
+// Which of key and address a provider needs is the backend's to know; the
+// window only hides both while search is off.
+function showSearchFields() {
+    const off = el<HTMLSelectElement>("search-provider").value === "";
+    el("search-key-field").hidden = off;
+    el("search-url-field").hidden = off;
+}
+
+el("search-provider").addEventListener("change", showSearchFields);
 
 async function loadSettings() {
     const settings = await SettingsService.Get();
@@ -702,6 +742,22 @@ async function loadSettings() {
     el<HTMLInputElement>("daw-host").value = settings.DAWHost;
     el<HTMLInputElement>("daw-port").value = String(settings.DAWPort);
     el<HTMLInputElement>("daw-feedback").value = String(settings.DAWFeedback);
+
+    const providers = el<HTMLSelectElement>("search-provider");
+    providers.replaceChildren();
+    for (const name of ["", ...(settings.SearchAvailable ?? [])]) {
+        const option = document.createElement("option");
+        option.value = name;
+        option.textContent = name === "" ? "Off" : name;
+        providers.append(option);
+    }
+    providers.value = settings.SearchProvider ?? "";
+    el<HTMLInputElement>("search-key").value = "";
+    el<HTMLInputElement>("search-url").value = settings.SearchURL ?? "";
+    el("search-key-hint").textContent = settings.SearchKeySet
+        ? "A key is saved. Leave this empty to keep it, or type a new one to replace it."
+        : "No key saved.";
+    showSearchFields();
     el<HTMLInputElement>("preview-default").checked = settings.PreviewByDefault;
     previewMode.checked = settings.PreviewByDefault;
     applyTheme(settings.Theme || "system");
@@ -724,9 +780,13 @@ el<HTMLFormElement>("settings").addEventListener("submit", async (event) => {
         PreviewByDefault: el<HTMLInputElement>("preview-default").checked,
         Theme: chosenTheme,
         Accent: "mono",
+        SearchProvider: el<HTMLSelectElement>("search-provider").value,
+        SearchURL: el<HTMLInputElement>("search-url").value,
+        SearchKeySet: false,
+        SearchAvailable: [],
     };
 
-    const result = await SettingsService.Save(settings, el<HTMLInputElement>("api-key").value);
+    const result = await SettingsService.Save(settings, el<HTMLInputElement>("api-key").value, el<HTMLInputElement>("search-key").value);
     const note = el("settings-note");
     if (result.Error) {
         note.textContent = result.Error.Message;
