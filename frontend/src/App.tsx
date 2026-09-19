@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { PanelRight } from "lucide-react";
 import { AgentService } from "@/services";
 import { cn } from "@/lib/utils";
-import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
+import { SidebarInset, SidebarProvider, SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { AppSidebar } from "@/views/AppSidebar";
@@ -41,15 +41,20 @@ function Frame() {
     const [actions, setActions] = useState(false);
     const { conversations } = useStore();
     const title = conversations.find((c) => c.Active)?.Title ?? "New conversation";
+    // With the sidebar folded to its icon rail, the macOS traffic lights
+    // reach past it into this bar; the toggle moves out from under them.
+    const { state: sidebar, isMobile } = useSidebar();
 
     return (
         <>
             <AppSidebar screen={screen} onScreen={setScreen} />
-            <SidebarInset className="h-svh max-h-svh min-w-0 overflow-hidden bg-background">
+            <SidebarInset className="@container h-svh max-h-svh min-w-0 overflow-hidden bg-background">
                 {/* The bar is the drag region under a hidden title bar. */}
-                <header className="flex h-[52px] flex-none items-center gap-2 px-3 [-webkit-app-region:drag]">
+                <header className={cn("flex h-[52px] flex-none items-center gap-2 px-3 [-webkit-app-region:drag]", isMobile ? "pl-[84px]" : sidebar === "collapsed" && "pl-[42px]")}>
                     <SidebarTrigger className="[-webkit-app-region:no-drag]" />
-                    <h1 className="min-w-0 flex-1 truncate text-sm font-medium">
+                    {/* Centred once the sidebar is a drawer: with nothing to the
+                        left, a title hugging the toggle reads as off-balance. */}
+                    <h1 className={cn("min-w-0 flex-1 truncate text-sm font-medium", isMobile && "text-center")}>
                         {screen === "settings" ? "Settings" : title}
                     </h1>
                     <DAWLight />
@@ -66,7 +71,7 @@ function Frame() {
                         </Button>
                     )}
                 </header>
-                <div className="flex min-h-0 flex-1">
+                <div className="relative flex min-h-0 flex-1">
                     <div role="tabpanel" aria-label="Chat" className="min-w-0 flex-1" hidden={screen !== "chat"}>
                         <ChatView active={screen === "chat"} onAccount={() => setScreen("settings")} />
                     </div>
@@ -108,9 +113,9 @@ function DAWLight() {
     }, []);
 
     return (
-        <span className="flex items-center gap-2 px-2 text-[13px] text-muted-foreground" title={state.detail} data-connected={state.connected}>
+        <span className="flex items-center gap-2 px-2 text-[13px] whitespace-nowrap text-muted-foreground" title={state.detail || state.text} data-connected={state.connected}>
             <span aria-hidden className={cn("size-2 rounded-full", state.connected ? "bg-success" : "bg-faint")} />
-            {state.text}
+            <span className="@max-md:sr-only">{state.text}</span>
         </span>
     );
 }
