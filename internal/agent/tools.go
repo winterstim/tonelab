@@ -10,13 +10,11 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/winterstim/tonelab/internal/codemode"
@@ -316,18 +314,7 @@ func (t *Tools) CallContext(ctx context.Context, name string, args json.RawMessa
 }
 
 func (t *Tools) runWithSpan(ctx context.Context, name string, args json.RawMessage, fn func(context.Context) Result) (result Result) {
-	ctx, span := otel.Tracer("tonelab/agent").Start(ctx, "tool.call")
-	// Report field names, not potentially sensitive argument values.
-	var fields map[string]json.RawMessage
-	var keys []string
-	if span.IsRecording() && json.Unmarshal(args, &fields) == nil {
-		for key := range fields {
-			keys = append(keys, key)
-		}
-		sort.Strings(keys)
-	}
-	summary := strings.Join(keys, ",")
-	span.SetAttributes(attribute.String("tool.name", name), attribute.String("tool.arguments", summary))
+	ctx, span := startExecuteToolSpan(ctx, name, args)
 	defer func() {
 		status := "ok"
 		if result.Error != nil {
@@ -491,7 +478,7 @@ type Applied struct {
 // the command was accepted, and saying so plainly beats both a false
 // confirmation and a false failure.
 func (t *Tools) confirm(ctx context.Context, track int, name string, requested any) Applied {
-	_, span := otel.Tracer("tonelab/agent").Start(ctx, "readback.confirm")
+	_, span := startReadbackSpan(ctx)
 	defer span.End()
 	applied := Applied{Track: track, Param: name, Requested: requested}
 

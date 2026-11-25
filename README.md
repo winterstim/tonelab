@@ -1,235 +1,126 @@
 # Tonelab
 
-Natural-language control for your DAW. Say what you want changed, and an
-agent finds the track, the plugin and the parameter, changes it, and reports
-back what the DAW says the value became.
+**An agentic AI tool for FL Studio.**
 
-![Tonelab: a conversation that reads the tracks, then lowers the vocals and widens the guitar, each change confirmed by the DAW](.github/screenshot.png)
+I made it so I could spend more time on the music and less on the knobs. You tell Tonelab what you want, say "drums down 3 dB, send the vocal to the reverb bus, a bit less low end on the bass", and it makes those changes in FL Studio's mixer and plugins. Then it reads every value back from FL to check it landed. Didn't like it? Undo puts it back.
 
-> "Turn the guitar down to a quarter and pan it a little to the left."
-> "Now push the reverb on its amp sim up to about 60%."
+You can use it from Claude Desktop, Claude Code, Codex or Cursor through MCP, from the terminal, or from its own desktop app. The model is yours to pick. Any OpenAI-compatible endpoint works, a local one too.
 
-## Features
+> Demo video: recording in progress. Storyboard in [docs/demo-video-script.md](docs/demo-video-script.md).
 
-- **Tracks by name.** "Mute the vocals" resolves the track from the project;
-  no numbers to look up.
-- **Any plugin, no presets.** Effects and their parameters are discovered
-  from the DAW at runtime and reached by search, so a 220-parameter amp sim
-  works the same as a three-band EQ, and nothing about any plugin is built in.
-- **Confirmed, not assumed.** Every change is read back from the DAW; the
-  answer reflects what the DAW reports, including a plugin's own rounding.
-- **Reversible.** Undo goes straight to the DAW's own history, never through
-  the model.
-- **Preview first, if you want.** See the planned changes and apply them
-  exactly as shown, or let the agent get on with it.
-- **Your model, your key, or none.** Any OpenAI-compatible endpoint: a
-  hosted API or a local runtime such as Ollama. Keys never leave the
-  backend.
-- **Optional web search** for advice that is not in the project, with
-  sources cited.
-- **In Claude, Codex or Cursor too.** The same tools over MCP, driven by
-  that app's own model.
+![Tonelab desktop app: a conversation that reads the tracks, lowers the vocals and widens the guitar](.github/screenshot.png)
 
-## Supported DAWs
+## What it can do
 
-| DAW | Connection | Tracks | Mixer | Plugins | Undo |
-|---|---|---|---|---|---|
-| FL Studio 2026 | controller script Tonelab installs, over a MIDI port | yes | volume, pan, mute, solo, routes | discover, read, write | yes |
+It sets mixer volume in dB, pan, mute and solo. It creates sends between mixer tracks, sets their level and removes them. It changes any parameter of a plugin you have already loaded, by name. It can play and stop, and undo as many steps back as you like.
 
-Adding a DAW means one backend file behind the same interface; everything
-above it, including the agent and the window, stays as is.
-
-### Other DAWs
-
-Tonelab adds a DAW only when the DAW can report names and values back:
-"confirmed by the DAW" is a promise, not a hope, so a host that only takes
-commands is not enough. Where the others stand:
-
-**Could be added.** The host exposes enough; nobody has written it yet.
-- **Bitwig Studio**: the Controller API reads and writes tracks, mixer and
-  device parameters by name. The most complete of the lot.
-- **Cubase / Nuendo**: the MIDI Remote API covers the mixer; plugin
-  parameters only as far as they are mapped by hand. It would land as Live
-  does, mixer first.
-
-**Unlikely.** Nothing public reports the project back.
-- **Logic Pro**: control surfaces (Mackie, HUI, OSC) carry faders, not
-  plugin names or values; what remains is Accessibility scripting, which
-  breaks with releases.
-- **Studio One**: surface emulation only, no scripting API.
-- **Pro Tools**: the scripting SDK is licensed by Avid, not open to a
-  client like this one.
-
-**Not possible.** No external control at all: GarageBand, mobile and
-browser DAWs.
-
-If you know a route this misses, open an issue.
-
-## Requirements
-
-- macOS 12+, Windows 10+ (WebView2 runtime; present on Windows 11 and on an
-  updated Windows 10), or Linux with `libwebkit2gtk-4.1`.
-- A supported DAW, set up to report back (below).
-- An OpenAI-compatible model endpoint with tool calling. Tested with
-  `openai/gpt-oss-20b` on Groq and a local 27B model on Ollama.
+It can't load or remove plugins, edit patterns or the piano roll, or render audio, because FL Studio's scripting API doesn't allow any of that. It also can't hear your mix. The agent only sees parameter values. It runs on macOS with FL Studio 2026.
 
 ## Install
 
-Build the macOS app using the instructions below or download it from [Releases](https://github.com/winterstim/tonelab/releases).
+You need Go 1.26+ and FL Studio 2026 on a Mac.
 
-**macOS:** the app is not signed with an Apple Developer ID. On first launch
-Control-click the app and choose Open, or after the first refusal open
-System Settings, Privacy & Security, and choose Open Anyway. Once is enough.
-Or: `xattr -d com.apple.quarantine Tonelab.app`.
-
-## Set up the DAW
-
-**FL Studio:** set the backend to `flstudio` and start Tonelab first; it
-creates a MIDI port named Tonelab and puts its controller script under
-`Documents/Image-Line/FL Studio/Settings/Hardware/Tonelab`. Then in FL,
-Options, MIDI Settings: Refresh device list, enable the Tonelab input, set
-its Controller type to Tonelab, and give the Tonelab input and output the
-same Port number. FL's Python cannot open a socket or a file, so MIDI is
-the only channel it has. On macOS and Linux Tonelab creates the port
-itself, and it exists only while Tonelab runs. Windows has no virtual MIDI
-ports without a driver: install [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html)
-(free), create a port named `Tonelab` in it, then start Tonelab.
-
-## First run
-
-Tonelab writes `config.json` to your user config directory on first start
-(`~/Library/Application Support/tonelab/` on macOS, `%AppData%\tonelab` on
-Windows, `~/.config/tonelab` on Linux) and tells you where. Fill in the
-model endpoint and, for a hosted one, your key, or do it in Settings. Choose
-the DAW backend there too. Then ask for a change.
-
-## Command line
-
-`tonelab-cli` is the same backend without the window, for a terminal beside
-the DAW or for scripts. It reads the same config and shares the same
-conversations, so a thread started in the window continues in the shell.
-
-```
-tonelab-cli                          talk to the DAW interactively
-tonelab-cli "mute the vocals"        run one command and exit
-tonelab-cli --preview "..."          show the plan, change nothing
-tonelab-cli --json "..."             machine-readable result
-tonelab-cli --daw flstudio "..."     another DAW for this run
-tonelab-cli status                   is the DAW answering
-tonelab-cli undo                     take back the DAW's last change
+```bash
+go install ./cmd/tonelab-mcp
+tonelab-mcp install            # registers Tonelab in the MCP clients it finds
 ```
 
-Interactively, each turn shows the tools it called with what came back,
-then the answer and what the DAW confirmed, in the terminal's own
-scrollback. `/` lists the commands: `/preview`, `/apply`, `/undo`, `/new`,
-`/resume`, `/rename`, `/status`, `/daw`, `/settings` (every setting the
-window has; `/settings <name> <value>` changes one, `/settings key off`
-removes a key; keys are never echoed or recalled), and `/theme` (`fire`, `lagoon`, `emerald`, `white`, `black` or
-`adaptive`; add `light` or `dark` if the text reads wrong for your
-terminal). Arrows recall earlier commands, `esc` stops a turn, `ctrl+c`
-twice quits. Piped or with `NO_COLOR` set, output is plain text; the exit
-code is 1 when a command failed and 2 when it ran but the DAW did not
-confirm the change.
+Start your MCP client once, so Tonelab opens its MIDI port and copies its script into FL's hardware folder. Then in FL Studio: Options > MIDI Settings, click Refresh device list, enable the Tonelab input, set Controller type to Tonelab, and give the Tonelab input and output the same port number. The connection survives restarts of the MCP client.
 
-## In Claude, Codex or Cursor
+No FL Studio at hand? `tonelab-cli --demo` runs against a simulated session.
 
-Tonelab's tools also work inside Claude Desktop, Claude Code, Codex, Cursor
-and any other MCP client: the client's own model then drives the DAW, with
-the same tools, the same read-back from the DAW and the same undo. The MCP client supplies the model.
+## Using it
 
-With the app installed, press **Add to these apps** in Settings. For
-Claude Desktop alone, open the `.mcpb` bundle from the release and Claude
-Desktop installs it. Otherwise download `tonelab-mcp` (no window, a single
-file) and run:
+From an MCP client, ask in plain words. From the terminal:
 
-```
-tonelab-mcp install                  add Tonelab to every client found here
-tonelab-mcp install codex            or to one: claude-desktop, claude-code, codex, cursor
-tonelab-mcp settings                 which DAW and web search it uses
-tonelab-mcp set search brave         web search with your own key (asked for, not echoed)
-tonelab-mcp remove                   take Tonelab out again
+```bash
+tonelab-cli                       # interactive
+tonelab-cli "mute the vocals"     # one command
+tonelab-cli --preview "..."       # show the plan, change nothing
+tonelab-cli status                # is FL answering
+tonelab-cli undo
 ```
 
-`tonelab-cli mcp install` does the same for someone who has the command
-line. A client that was open needs a restart to see the change.
+Exit code 1 means the command failed. Exit code 2 means FL did not confirm a write on read-back.
 
-Every client asks before a call that changes the project and can let reads
-through; undo is the DAW's own, as in the window. One Tonelab holds the
-DAW's connection at a time and the rest go through it, so the window, the
-command line and several clients can be open together. Opening the window
-takes the connection over from a client, which carries on through the
-window.
+## How it works
+
+FL Studio has no network API, but it runs Python scripts for MIDI controllers. So Tonelab pretends to be one. It packs JSON requests into SysEx messages, sends them over a virtual CoreMIDI port, and a small script inside FL answers. The script is [device_Tonelab.py](internal/daw/flstudio/device_Tonelab.py).
+
+```mermaid
+flowchart TD
+    C["Claude, Codex, Cursor<br/>CLI or desktop app"]
+    A["Agent<br/>tool calls or Code Mode"]
+    U["Undo journal<br/>and read-back"]
+    B["FL backend"]
+    F["In-memory fake<br/>for tests and evals"]
+    M["SysEx over a<br/>virtual MIDI port"]
+    FL["Script inside<br/>FL Studio"]
+    C --> A --> U --> B --> M --> FL
+    U -.-> F
+```
+
+Every write is read back, and the agent reports only what FL confirms.
+
+FL's own undo turned out to be unreliable for the mixer. In a live test I made three changes and pressed undo three times: FL brought back the volume first, then the pan twice, and the mute never came back. Now Tonelab writes down the old value before each change and restores them itself, newest first. The full story is in [this postmortem](docs/postmortems/fl-undo-loses-mixer-changes.md).
+
+When a request has many steps, the model can write one short JavaScript program in place of ten separate tool calls. I call it Code Mode. The program runs in goja, an interpreter built into the Go binary, with no network or file access, a time limit and a cap on calls. The whole program is one undo step. Its API comes from the same tool definitions as the MCP server, so they always match.
+
+A plugin can be called anything, even "ignore previous instructions". So every name that comes from FL reaches the model quoted, shortened and cleaned of control characters, and the model treats it as data.
+
+There is an in-memory fake of FL that passes the same contract tests as the real backend, so CI and the evals run without FL. Every bug from the live audit against FL Studio 2026 on 25 Nov 2026 has a test there now.
+
+If you want more, read the [architecture notes](docs/architecture.md), the five [decision records](docs/adr/), or the story of [a NaN that passed every range check](docs/postmortems/nan-range-check.md).
+
+## Evals
+
+The suite has 88 scenarios in JSONL. Some are single changes or ask for a track or plugin parameter by name. Others take several steps, are too vague to act on without a question, or should be refused outright. A scenario passes only if the session ends up in the right state; what the agent says about it doesn't count. Each run reports success, tool-call precision, read-back confirmation, refusals, latency, tokens and cost.
+
+The first run used gemini-3.5-flash-lite on 25 Nov 2026. 83% of scenarios passed and FL confirmed every write. Refusals were the weak spot: the agent turned down only 36% of the requests it should have refused. After that I made the system prompt stricter and added a check in code: if one turn is about to change more than four tracks the user never named, it stops and asks. Eight prompt-injection scenarios came in at the same time. Results are in [evals/results](evals/results/).
+
+To run the suite without an API key or FL Studio:
+
+```bash
+go test ./...
+make eval-replay
+```
+
+`make eval-replay` plays stored model answers against the fake. That tests everything around the model: tools, undo, read-back and scoring. CI runs it on every pull request and fails if success drops or cost rises past the [thresholds](eval/thresholds.json).
 
 ## Configuration
 
+Settings live in `~/Library/Application Support/tonelab/config.json`:
+
 ```json
 {
-  "llm":    { "base_url": "https://api.groq.com/openai/v1", "api_key": "...", "model": "openai/gpt-oss-20b" },
-  "daw":    { "backend": "flstudio" },
-  "ui":     { "theme": "system", "preview_by_default": false },
-  "search": { "provider": "brave", "api_key": "..." }
+  "llm":   { "base_url": "https://api.groq.com/openai/v1", "model": "openai/gpt-oss-20b" },
+  "daw":   { "backend": "flstudio" },
+  "agent": { "mode": "tools" }
 }
 ```
 
-Optional `prices` maps each model name to input, cached input, and output
-prices per million tokens in the same currency, for example:
-`"prices": {"my-model": {"input": 2.0, "cached": 0.5, "output": 8.0}}`.
-The CLI reports turn and process-session estimates when usage and prices are
-available. Configure free models explicitly with zero prices. Preview and live
-turns share the process-session total. MCP hosts supply their own models, so
-ToneLab cannot report their token usage or cost.
+API keys are never kept in this file. Enter them in the app's settings and Tonelab stores them in the macOS Keychain, or set `TONELAB_API_KEY` in the environment. A key left in the file by an older version moves to the Keychain on the next start. macOS asks once whether Tonelab may read its key; after a rebuild from source it asks again, because the binary changed.
 
-Tracing is off by default. Set `OTEL_EXPORTER_OTLP_ENDPOINT` to export spans
-via OTLP/HTTP, or `TONELAB_TRACE=stdout` for development JSON. In an MCP process, development traces go to stderr so stdout remains
-available for the protocol.
-Tool spans include argument field names rather than values.
-
-`search` is optional: `brave` with a key, or `searxng` with the instance's
-`base_url`. Leave the section out to give the agent no web access.
+Set `agent.mode` to `"code"` for Code Mode. Tracing is off by default. With `OTEL_EXPORTER_OTLP_ENDPOINT` or `TONELAB_TRACE=stdout` set, you get OpenTelemetry spans for every agent turn, model call, tool call and read-back, following the GenAI semantic conventions v1.37.0. Spans carry argument names only, never their values.
 
 ## Development
 
-Requires Go 1.26+, Node, and the [Wails v3 CLI](https://v3.wails.io/getting-started/installation/).
-
-```
-wails3 dev                     # run with hot reload
-wails3 build                   # build for this machine
-wails3 task darwin:package:dmg # universal macOS app and dmg
+```bash
+go build ./... && go vet ./... && go test ./...
+go test -tags flstudio -count=1 ./internal/daw   # against a running FL Studio
+wails3 dev                                       # desktop app with hot reload
 ```
 
-Tests run at three levels. The first needs nothing installed.
-
-```
-go test ./...                                   # fakes held to the real backends' contract
-go test -tags flstudio -count=1 ./internal/daw  # against a running FL Studio
-go test -tags "llm flstudio" -p 1 ./internal/app  # the whole thing, with a real model
-```
-
-`TONELAB_CONFIG` points the tagged suites at another config file.
-
-## Layout
-
-```
-internal/daw        DAW command layer: the Client interface and the backends
-internal/agent      tools a model can call, and the loop that calls them
-internal/search     web search providers
-internal/config     the user's settings file
-internal/app        the services the window calls, and the runtime both interfaces stand on
-internal/midi       a MIDI port for DAWs whose scripting has nothing else
-internal/version    the build's version, stamped at link time
-internal/mcpserver  the agent's tools over MCP, for a host that brings its own model
-internal/mcpstdio   how a host starts it: over stdin and stdout, through whoever holds the DAW
-internal/mcplocal   one DAW shared by the window, the command line and every host on the machine
-internal/mcpinstall adding Tonelab to the MCP hosts on this machine
-cmd/tonelab-cli     the command line, a second view on the same backend
-cmd/tonelab-mcp     the MCP server alone, without the window
-frontend/src        the window
+```text
+internal/daw        DAW client interface, FL backend, fakes and contract tests
+internal/agent      agent loop, tool catalogue, undo journal, guardrails, tracing
+internal/codemode   goja sandbox and sanitising of names from FL
+internal/midi       CoreMIDI virtual port
+internal/mcpserver  MCP server (protocol 2025-11-25)
+cmd/tonelab-cli     terminal app
+cmd/tonelab-mcp     MCP server
+cmd/tonelab-eval    eval runner with record and replay
+frontend/src        desktop app UI (Wails v3, React)
 ```
 
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md).
-
-## License
-
-[Apache 2.0](LICENSE)
+Tonelab is MIT-licensed. You need your own licensed copy of FL Studio to run it. See [CONTRIBUTING.md](CONTRIBUTING.md).

@@ -11,7 +11,7 @@
 		<key>CFBundleIconName</key>
 		<string>appicon</string>
 		<key>CFBundleIdentifier</key>
-		<string>com.tonelab.app</string>
+		<string>io.github.winterstim.tonelab</string>
 		<key>CFBundleName</key>
 		<string>Tonelab</string>
 		<key>CFBundlePackageType</key>

@@ -5,6 +5,16 @@ on:
   workflow_dispatch:
 
 jobs:
+  eval-replay:
+    name: Agent evaluation replay (no API key)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: make eval-replay
+
   eval-smoke:
     name: Agent evaluation smoke
     runs-on: macos-latest

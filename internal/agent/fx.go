@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"go.opentelemetry.io/otel"
 	"sort"
 	"strings"
 	"time"
@@ -378,7 +377,7 @@ func (t *Tools) setFXParam(ctx context.Context, args json.RawMessage) Result {
 		return t.domainFailureFor(safeParam, err)
 	}
 	applied := AppliedFX{Track: track, FX: fx.Number, FXName: safeFX, Param: param.Number, Name: safeParam, Requested: value}
-	_, span := otel.Tracer("tonelab/agent").Start(ctx, "readback.confirm")
+	_, span := startReadbackSpan(ctx)
 	confirmed, err := source.ConfirmFXParam(track, fx.Number, param.Number, confirmTimeout)
 	span.End()
 	if err != nil {

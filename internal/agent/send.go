@@ -7,8 +7,6 @@ import (
 	"math"
 	"time"
 
-	"go.opentelemetry.io/otel"
-
 	"github.com/winterstim/tonelab/internal/daw"
 )
 
@@ -121,7 +119,7 @@ func (t *Tools) sendLevel(ctx context.Context, name string, args json.RawMessage
 			return err == nil && got.Routed == old.Routed && math.Abs(got.Value-old.Value) <= 1e-6
 		}})
 	}
-	_, span := otel.Tracer("tonelab/agent").Start(ctx, "readback.confirm")
+	_, span := startReadbackSpan(ctx)
 	defer span.End()
 	actual, err := read()
 	applied := Applied{Track: req.Track, Param: fmt.Sprintf("send:%d", req.Destination), Requested: desired}

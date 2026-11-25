@@ -68,7 +68,7 @@ func TestMissingConfigIsWrittenAsATemplate(t *testing.T) {
 	if readErr != nil {
 		t.Fatalf("expected a template to have been written: %v", readErr)
 	}
-	for _, field := range []string{"base_url", "api_key", "model", "backend"} {
+	for _, field := range []string{"base_url", "model", "backend"} {
 		if !strings.Contains(string(written), field) {
 			t.Errorf("the template omits %q, so the user cannot tell what to fill in", field)
 		}

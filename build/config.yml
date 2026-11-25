@@ -7,7 +7,7 @@ version: '3'
 info:
   companyName: "Tonelab" # The name of the company
   productName: "Tonelab" # The name of the application
-  productIdentifier: "com.tonelab.app" # The unique product identifier
+  productIdentifier: "io.github.winterstim.tonelab" # The unique product identifier
   description: "DAW companion with a natural-language, tool-calling agent layer" # The application description
   copyright: "(c) 2026, Tonelab" # Copyright text
   comments: "" # Comments

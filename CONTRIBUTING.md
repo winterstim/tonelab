@@ -19,11 +19,11 @@ Use `-p 1` because FL Studio's MIDI controller script uses a single `Tonelab` vi
 ## Rules the code is held to
 
 - Nothing above `internal/daw` embeds DAW-specific protocol details. Backends describe themselves through `Parameters()` and `FXChain()`.
-- Code grows with the number of DAWs, never with the number of plugins or parameters. No plugin name appears in the Go source.
+- Code grows only when adding a DAW backend. Adding plugins or parameters requires no Go code changes, and no plugin name appears in the Go source.
 - Fakes of external systems are held to the same contract as the real backend (`dawtest.AssertClientContract`) and model asynchronous behaviour where the real system is asynchronous.
 - Outgoing FL Studio commands go through the closed allowlist in `internal/daw/flstudio/device_Tonelab.py` and `internal/daw/flstudio.go`.
 - API keys never reach the frontend or logs.
-- Comments explain why, not what. Short, plain English.
+- Comments explain why the code does something, in short, plain English.
 
 ## Pull requests
 

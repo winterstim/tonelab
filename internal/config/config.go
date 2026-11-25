@@ -15,6 +15,7 @@ import (
 	"github.com/winterstim/tonelab/internal/agent"
 	"github.com/winterstim/tonelab/internal/daw"
 	"github.com/winterstim/tonelab/internal/search"
+	"github.com/winterstim/tonelab/internal/secrets"
 )
 
 // LLM points at any OpenAI-compatible endpoint, which is what lets a cloud key
@@ -22,7 +23,7 @@ import (
 type LLM struct {
 	BaseURL string `json:"base_url"`
 	// Empty is valid: a local runtime usually wants no key at all.
-	APIKey string `json:"api_key"`
+	APIKey string `json:"api_key,omitempty"`
 	Model  string `json:"model"`
 }
 
@@ -67,6 +68,8 @@ type Config struct {
 	Search Search                 `json:"search"`
 	Agent  Agent                  `json:"agent,omitempty"`
 	Prices map[string]agent.Price `json:"prices,omitempty"`
+
+	llmKeyFromEnv, searchKeyFromEnv bool
 }
 
 // String masks the key. The likeliest way to leak a secret is a log line
@@ -137,10 +140,91 @@ func Load(path string) (Config, error) {
 	if loaded.Search.Provider != "" && !slices.Contains(search.Providers(), loaded.Search.Provider) {
 		loaded.Search = Search{}
 	}
+	// Keys found in the file come from older versions. Move them into the
+	// credential store and rewrite the file without them.
+	if loaded.LLM.APIKey != "" || loaded.Search.APIKey != "" {
+		if err := migrateKeys(path, loaded); err != nil {
+			return Config{}, fmt.Errorf("config: %w", err)
+		}
+	}
+	if err := loaded.fillKeys(); err != nil {
+		return Config{}, fmt.Errorf("config: %w", err)
+	}
 	if err := loaded.validate(); err != nil {
 		return Config{}, fmt.Errorf("config: %s: %w", path, err)
 	}
 	return loaded, nil
+}
+
+// Key names in the credential store and the environment variables that
+// override them.
+const (
+	llmKeyName    = "llm-api-key"
+	searchKeyName = "search-api-key"
+	LLMKeyEnv     = "TONELAB_API_KEY"
+	SearchKeyEnv  = "TONELAB_SEARCH_API_KEY"
+)
+
+func (c *Config) fillKeys() error {
+	if c.LLM.APIKey == "" {
+		c.llmKeyFromEnv = os.Getenv(LLMKeyEnv) != ""
+		k, err := secrets.Lookup(llmKeyName, LLMKeyEnv)
+		if err != nil {
+			return err
+		}
+		c.LLM.APIKey = k
+	}
+	if c.Search.APIKey == "" {
+		c.searchKeyFromEnv = os.Getenv(SearchKeyEnv) != ""
+		k, err := secrets.Lookup(searchKeyName, SearchKeyEnv)
+		if err != nil {
+			return err
+		}
+		c.Search.APIKey = k
+	}
+	return nil
+}
+
+// migrateKeys moves keys an older version left in the file into the
+// credential store, then rewrites the file without them.
+func migrateKeys(path string, c Config) error {
+	for name, value := range map[string]string{llmKeyName: c.LLM.APIKey, searchKeyName: c.Search.APIKey} {
+		if value == "" {
+			continue
+		}
+		if err := secrets.Default.Set(name, value); errors.Is(err, secrets.ErrUnsupported) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+	}
+	c.LLM.APIKey, c.Search.APIKey = "", ""
+	return writeFile(path, c)
+}
+
+// storeKeys makes the credential store match the settings: a key is saved,
+// an empty key is removed. A key that came from an environment variable is
+// left alone, so it never ends up stored by accident.
+func storeKeys(c Config) error {
+	keys := []struct {
+		name, value string
+		fromEnv     bool
+	}{{llmKeyName, c.LLM.APIKey, c.llmKeyFromEnv}, {searchKeyName, c.Search.APIKey, c.searchKeyFromEnv}}
+	for _, k := range keys {
+		if k.fromEnv {
+			continue
+		}
+		var err error
+		if k.value == "" {
+			err = secrets.Default.Delete(k.name)
+		} else {
+			err = secrets.Default.Set(k.name, k.value)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // FirstRunError is Load having just written the template. The window and
@@ -217,7 +301,20 @@ func Save(path string, settings Config) error {
 		return fmt.Errorf("config: could not create %s: %w", filepath.Dir(path), err)
 	}
 
-	body, err := json.MarshalIndent(settings, "", "  ")
+	onDisk := settings
+	switch err := storeKeys(settings); {
+	case err == nil:
+		onDisk.LLM.APIKey, onDisk.Search.APIKey = "", ""
+	case errors.Is(err, secrets.ErrUnsupported):
+		// No credential store: the file, readable only by its owner, is the fallback.
+	default:
+		return fmt.Errorf("config: %w", err)
+	}
+	return writeFile(path, onDisk)
+}
+
+func writeFile(path string, onDisk Config) error {
+	body, err := json.MarshalIndent(onDisk, "", "  ")
 	if err != nil {
 		return fmt.Errorf("config: could not encode settings: %w", err)
 	}
@@ -241,6 +338,7 @@ func writeTemplate(path string) error {
 		return err
 	}
 
+	// The key itself is never written here; see the comment in the file.
 	template := Config{
 		LLM: LocalLLM(),
 		DAW: DAW{Backend: "flstudio"},

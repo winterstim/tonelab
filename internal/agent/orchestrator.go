@@ -15,7 +15,6 @@ import (
 	"sync"
 	"time"
 
-	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/winterstim/tonelab/internal/codemode"
@@ -318,7 +317,7 @@ func (o *Orchestrator) SendContext(ctx context.Context, text string) (response R
 		}
 		o.costs.mu.Unlock()
 	}()
-	ctx, turnSpan := otel.Tracer("tonelab/agent").Start(ctx, "agent.turn")
+	ctx, turnSpan := startInvokeAgentSpan(ctx, model.Model)
 	defer turnSpan.End()
 	o.tools.BeginTurn()
 	ctx = GroupWrites(ctx)
@@ -578,13 +577,12 @@ func stopped(changed []Change, steps []Step, dawCalls int) Response {
 
 func (o *Orchestrator) complete(ctx context.Context, conversation []message, tokens *Tokens) (message, *Error) {
 	config := o.settings()
-	ctx, span := otel.Tracer("tonelab/agent").Start(ctx, "llm.call")
+	ctx, span := startChatSpan(ctx, config.Model)
 	started := time.Now()
 	defer func() {
 		span.SetAttributes(attribute.Int64("latency_ms", time.Since(started).Milliseconds()))
 		span.End()
 	}()
-	span.SetAttributes(attribute.String("model", config.Model))
 
 	body, err := json.Marshal(completionRequest{
 		Model:       config.Model,
@@ -645,7 +643,7 @@ func (o *Orchestrator) complete(ctx context.Context, conversation []message, tok
 		return message{}, &Error{Code: "llm_unreadable", Message: "The endpoint returned no reply."}
 	}
 	if decoded.Usage != nil {
-		span.SetAttributes(attribute.Int("tokens.prompt", decoded.Usage.Prompt), attribute.Int("tokens.completion", decoded.Usage.Completion), attribute.Int("tokens.cached", decoded.Usage.Details.Cached))
+		setChatUsageAttributes(span, decoded.Usage.Prompt, decoded.Usage.Completion, decoded.Usage.Details.Cached)
 	}
 	if tokens != nil {
 		tokens.add(decoded)
@@ -840,7 +838,7 @@ func describe(call toolCall, result message) Step {
 // again. That is the point of holding it: a model asked twice can answer
 // differently, and the user approved the first answer.
 func (o *Orchestrator) Apply(plan []PlannedCall) Response {
-	ctx, span := otel.Tracer("tonelab/agent").Start(GroupWrites(context.Background()), "agent.turn")
+	ctx, span := startInvokeAgentSpan(GroupWrites(context.Background()), o.settings().Model)
 	ctx = withUnnamedTrackGuard(ctx, o.settings().maxUnnamedTracks())
 	defer span.End()
 	var changed []Change

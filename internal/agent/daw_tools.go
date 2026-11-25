@@ -7,8 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"go.opentelemetry.io/otel"
-
 	"github.com/winterstim/tonelab/internal/codemode"
 	"github.com/winterstim/tonelab/internal/daw"
 )
@@ -409,7 +407,7 @@ func (t *Tools) callPluginParam(ctx context.Context, name string, args json.RawM
 		return failure("daw_command_failed", err.Error())
 	}
 	applied := AppliedFX{Track: v.Track, FX: v.FX, FXName: safeFX, Param: param.Number, Name: safeParam, Requested: *v.Value}
-	_, span := otel.Tracer("tonelab/agent").Start(ctx, "readback.confirm")
+	_, span := startReadbackSpan(ctx)
 	confirmed, err := source.ConfirmFXParam(v.Track, v.FX, param.Number, confirmTimeout)
 	span.End()
 	if err != nil {

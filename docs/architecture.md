@@ -1,84 +1,128 @@
-# Tonelab Architecture (FL Studio, macOS)
+# Tonelab architecture (FL Studio, macOS)
 
-Tonelab is a natural-language agent for FL Studio on macOS, written in Go. Every write to FL Studio is confirmed by reading the value back from FL itself before the result is reported to the user.
+Tonelab is a natural-language agent runtime and MCP server for FL Studio on macOS, written in Go. Every write to FL Studio goes into a reverse-order undo journal and is read back from FL Studio before Tonelab reports the result.
 
 ## Components
 
-| Component | Package / Entrypoint | Responsibility |
+| Component | Package or entrypoint | Responsibility |
 |---|---|---|
-| **Agent Orchestrator** | `internal/agent/orchestrator.go` | Runs the OpenAI-compatible tool-calling loop at `temperature 0` (max 8 tool steps, max 4 schema-rejection retries, up to 5 short rate-limit waits). Holds bounded per-conversation memory (`maxRemembered = 4` exchanges; failed turns are omitted) and injects the last-known track list into the system prompt. Preview runs in a separate disarmed orchestrator and `Apply` replays the exact `PlannedCall` list verbatim. |
-| **Tools** | `internal/agent/tools.go`, `internal/agent/fx.go` | Exposes `daw.Client` capabilities (`get_param`, `set_param`, `list_tracks`, `undo`, `list_fx`, `find_params`, `get_fx_param`, `set_fx_param`, plus optional web search). Holds no static parameter list; resolves names against `daw.ParametersOf`, coerces model inputs (`"0.5"`, `"true"`, `"50%"`), rejects `NaN`/`Inf` and unconvertible units (`"-6dB"`, `"440Hz"`), and returns structured `{Code, Message}` results rather than Go errors. |
-| **FL Studio Backend** | `internal/daw/flstudio.go`, `internal/daw/registry.go` | Implements `daw.Client` (`Parameters`, `Tracks`, `SetParam`, `ReadParam`, `ConfirmParam`, `GetParam`, `SetTrackSendVolume`, `FXChain`, `SetFXParam`, `ConfirmFXParam`, `Play`, `Stop`, `Undo`, `Probe`). Normalizes track numbers (1-based) and values (`0.0`–`1.0`, folding FL's `-1..1` pan). Installs the embedded Python controller script idempotently to `~/Documents/Image-Line/FL Studio/Settings/Hardware/Tonelab/device_Tonelab.py`. |
-| **FL Device Script** | `internal/daw/flstudio/device_Tonelab.py` | Runs inside FL Studio's embedded Python sandbox. Dispatches allowlisted operations (`ping`, `tracks`, `undo`, `play`, `stop`, `get`, `set`, `route`, `fx`, `params`, `fxget`, `fxset`) against FL's `mixer`, `channels`, `plugins`, `transport`, and `general` modules. |
-| **MIDI Transport** | `internal/midi/port_darwin.go` | Creates the macOS CoreMIDI virtual port named `Tonelab` (`MIDISourceCreate` / `MIDIDestinationCreate`). Encodes and decodes 7-bit ASCII JSON payloads framed as SysEx (`0xF0 0x7D ... 0xF7`) matched by request `id` (~1 ms measured round trip on FL Studio 2026). |
-| **MCP Server & Local Bridge** | `internal/mcpserver/`, `internal/mcplocal/`, `cmd/tonelab-mcp` | Exposes the exact same `agent.Tools` definitions over MCP (plus `daw_status` and `tonelab://status`, `tonelab://tracks`, `tonelab://tracks/{track}/fx` resources) with `ReadOnlyHint`, `DestructiveHint`, and `IdempotentHint` annotations, serialized via a mutex. `mcplocal` shares a single DAW connection over `127.0.0.1` using a private token in `daw-holder.json` so the desktop app, CLI, and external MCP clients can coexist. |
-| **CLI** | `cmd/tonelab-cli` | Bubble Tea inline TUI (preserving terminal scrollback, six themes, `/preview`, `/apply`, `/undo`, conversation resume) and one-shot `--json` mode with structured exit codes (`1` on command failure, `2` if unconfirmed). Also provides `tonelab-cli mcp`. |
-| **Desktop App** | `internal/app/`, `frontend/` | Wails v3 + React 19 + Tailwind v4 + shadcn/ui window. `AgentService` manages persisted conversations, the recent-actions journal, pending preview plans, `Stop` (cancels between tool calls), and direct `Undo` to the DAW. `SettingsService` stores configuration and keeps API keys out of responses. |
+| Agent orchestrator | `internal/agent/orchestrator.go`, `guardrail.go`, `tracing.go`, `cost.go` | Runs the OpenAI-compatible tool-calling loop at `temperature 0` in `"tools"` or `"code"` mode, with a max of `8` tool steps, `4` schema-rejection retries, and up to `5` short rate-limit waits. Keeps `maxRemembered = 4` exchanges in memory, appends quoted known tracks to the end of the system prompt for prefix caching, enforces `DefaultMaxUnnamedTracks = 4`, tracks per-model token cost, and exports OpenTelemetry GenAI `v1.37.0` spans. |
+| Tools and undo journal | `internal/agent/tools.go`, `daw_tools.go`, `fx.go`, `send.go`, `journal.go` | Exposes `daw.Client` capabilities dynamically from one canonical tool catalogue (`MCPDefinitions` and `CallMCP`). Converts units (`0..1`, `dB`, pan `%`), rejects `NaN` and `Inf`, records read-before-write restore entries in `undoJournal`, confirms writes via read-back, and returns structured `{Code, Message}` results. |
+| Code Mode sandbox | `internal/codemode/codemode.go`, `sanitize.go` | Pure-Go `goja` ECMAScript runtime that executes `run_script` against the same `MCPDefinitions` catalogue (`daw.*`). Creates a fresh VM per call, blocks code-generation, network, and filesystem primitives, caps allocations at `1 << 20`, limits script size to `32 KiB`, enforces a `2s` timeout and `200` DAW call budget, and sanitises project strings. |
+| FL Studio backend | `internal/daw/flstudio.go`, `internal/daw/registry.go` | Implements `daw.Client`: `Parameters`, `Tracks`, `SetParam`, `ReadParam`, `ConfirmParam`, `GetParam`, `SetTrackSendVolume`, `RemoveSend`, `ReadSendState`, `FXChain`, `SetFXParam`, `ConfirmFXParam`, `Play`, `Stop`, `TransportState`, `VersionInfo`, `Undo`, and `Probe`. Normalises track numbers (Master `0` for listing, `1+` for writes) and values (`0.0` to `1.0`, folding FL's `-1..1` pan and fader dB curve). Installs `device_Tonelab.py` idempotently. |
+| FL device script | `internal/daw/flstudio/device_Tonelab.py` | Runs inside FL Studio's embedded Python sandbox. Dispatches an allowlisted set of operations (`ping`, `tracks`, `undo`, `transport_state`, `play`, `stop`, `get`, `set`, `routeget`, `route`, `routeremove`, `fx`, `params`, `fxget`, `fxset`) against FL's `mixer`, `channels`, `plugins`, `transport`, `ui`, and `general` modules. |
+| MIDI transport | `internal/midi/port_darwin.go` | Creates the macOS CoreMIDI virtual port named `Tonelab` with stable `kMIDIPropertyUniqueID` endpoint IDs via `Open` and `Port.Send`. Encodes and decodes 7-bit ASCII JSON payloads framed as SysEx (`0xF0 0x7D ... 0xF7`) matched by request `id`, with about `1 ms` measured round trip on FL Studio 2026. |
+| MCP server and local bridge | `internal/mcpserver/`, `internal/mcplocal/`, `cmd/tonelab-mcp` | Exposes `agent.Tools.MCPDefinitions()`, `run_script`, `daw_status`, and resources (`tonelab://status`, `tonelab://tracks`, `tonelab://tracks/{track}/fx`) over MCP `2025-11-25` via `go-sdk v1.8.0`. Calls serialize behind a mutex and changing calls are rate-limited to `20` per second. `mcplocal` shares one CoreMIDI port over `127.0.0.1` via `daw-holder.json`. |
+| CLI and desktop app | `cmd/tonelab-cli`, `internal/app/`, `frontend/` | Inline Bubble Tea TUI and `--json` one-shot CLI (exit `1` on command error, `2` if unconfirmed), plus a Wails v3, React 19, and Tailwind v4 desktop app sharing `AgentService` and `SettingsService`. |
+| Offline eval gate | `cmd/tonelab-eval/`, `eval/`, `evals/` | Deterministic eval runner against `dawtest.Fake` with `-record` and `-replay` HTTP cassettes (`evals/fixtures/replay-baseline.json`), `eval/thresholds.json`, refusal and clarification checks, and `eval/scenarios/injection.jsonl` prompt-injection tests. |
 
-## Request Flow
+## Request flow
 
 ```mermaid
 sequenceDiagram
     actor User
     participant Orch as Agent Orchestrator
-    participant Tools as agent.Tools
-    participant FL as FLStudio Backend (Go)
-    participant MIDI as CoreMIDI Virtual Port (SysEx)
-    participant Py as device_Tonelab.py (FL Studio)
+    participant Tools as "agent.Tools + UndoJournal"
+    participant FL as "FLStudio Backend (Go)"
+    participant MIDI as "CoreMIDI Virtual Port (SysEx)"
+    participant Py as "device_Tonelab.py (FL Studio)"
 
-    User->>Orch: "Turn the bass down a bit and pan the hats left"
-    Orch->>Tools: list_tracks / get_param (read current bass volume)
-    Tools->>FL: ReadParam(track, "volume")
-    FL->>MIDI: SysEx 0xF0 0x7D {"id":1,"op":"get",...} 0xF7
+    User->>Orch: "Turn the bass down to 65%"
+    Orch->>Tools: list_tracks (reads Master + 1..N tracks)
+    Tools->>FL: Tracks()
+    FL->>MIDI: "SysEx 0xF0 0x7D {id:1,op:tracks} 0xF7"
     MIDI->>Py: OnSysEx
-    Py-->>MIDI: SysEx 0xF0 0x7D {"id":1,"value":0.8} 0xF7
+    Py-->>MIDI: "SysEx 0xF0 0x7D {id:1,tracks:[...]} 0xF7"
     MIDI-->>FL: reply
-    FL-->>Tools: 0.8
-    Orch->>Tools: set_param(track, "volume", 0.65)
-    Tools->>FL: SetParam(track, "volume", 0.65)
-    FL->>MIDI: SysEx {"id":2,"op":"set","name":"volume","value":0.65}
+    FL-->>Tools: sanitized tracks
+    Orch->>Tools: set_param(track, volume, 0.65)
+    Tools->>FL: ReadParam(track, volume) (prior value for UndoJournal)
+    FL-->>Tools: 0.80
+    Tools->>FL: SetParam(track, volume, 0.65)
+    FL->>MIDI: "SysEx {id:3,op:set,name:volume,value:0.65}"
     MIDI->>Py: mixer.setTrackVolume(track, 0.65)
-    Py-->>MIDI: {"id":2,"ok":true}
-    Tools->>FL: ConfirmParam(track, "volume", 700ms)
-    FL->>MIDI: SysEx {"id":3,"op":"get","name":"volume"}
+    Py-->>MIDI: "{id:3,ok:true}"
+    Tools->>FL: ConfirmParam(track, volume, 700ms)
+    FL->>MIDI: "SysEx {id:4,op:get,name:volume}"
     MIDI->>Py: mixer.getTrackVolume(track)
-    Py-->>MIDI: {"id":3,"value":0.65}
+    Py-->>MIDI: "{id:4,value:0.65}"
     FL-->>Tools: 0.65
     Tools-->>Orch: Applied {requested: 0.65, confirmed: 0.65}
-    Orch-->>User: Confirmed changes from FL Studio's read-back
+    Orch-->>User: Confirmed value from FL Studio read-back
 ```
 
-## The Confirmation Rule
+## Core design decisions
 
-Every write (`set_param` and `set_fx_param`) is read back from FL Studio before reporting back to the model and UI:
+### Reading back every write
 
-1. `Tools.confirm` calls `ConfirmParam` (bounded by `confirmTimeout = 700ms`; `ConfirmFXParam` for plugin parameters).
-2. In FL Studio, `volume` and `pan` updates are visible on the next read, whereas `mute` and `solo` land on FL's own tick up to ~1 ms later. `ConfirmParam` tracks the requested value in `expected` and polls `get` until FL returns a matching reading (within `0.001` float tolerance) or the timeout expires.
-3. The tool returns `{requested, confirmed}` when verified, or sets an explicit note stating the change is **unverified** if the DAW does not report it back. The UI (`ParamChange`) and model answer rest on FL's confirmed value, never on what was requested.
+Every write (`set_param`, `set_fx_param`, `set_plugin_param`, `set_send_level`, `remove_send`, `play`, and `stop`) is read back from FL Studio before Tonelab answers the model or UI. `Tools.confirm` calls `ConfirmParam`, bounded by `confirmTimeout = 700ms`, while `ConfirmFXParam`, `ReadSendState`, and `TransportState` confirm plugin, send, and transport writes.
 
-## Safety Rules
+In FL Studio 2026, `volume` and `pan` updates appear on the next read right away. `mute` and `solo` land on FL's internal tick up to about `1 ms` later, so `ConfirmParam` tracks `expected` and polls `get` until FL reports a matching value within `0.001` float tolerance or the timeout expires. Volume writes given in `db` read back native FL dB through `mixer.getTrackVolume(track, 1)` (`volume_db`) to calibrate against FL's fader curve within `0.01 dB`. If the DAW reports a different value or times out, the tool marks the change **unverified**.
 
-- **Allowlisted outgoing commands:** `device_Tonelab.py` dispatches only an explicit set of operations (`ping`, `tracks`, `undo`, `play`, `stop`, `get`, `set`, `route`, `fx`, `params`, `fxget`, `fxset`), and `get`/`set` resolve against closed `GET`/`SET` maps. No arbitrary code or project-destructive actions are exposed.
-- **Disarmed preview & verbatim replay:** Preview mode uses a separate `Orchestrator` constructed with `NewPreviewTools` (`dryRun: true`). Reads still execute so the model inspects the real project, while changing tools return a `PlannedCall` description instead of writing. `Apply` replays those exact `PlannedCall` arguments verbatim rather than re-prompting the model.
-- **Direct DAW undo:** Undo calls `general.undo()` directly in FL Studio rather than asking the model to invert its own actions, and is never automatically retried over the shared MCP bridge.
-- **Input validation at both layers:** `asNumber` in `internal/agent/tools.go` and `validateNormalized` / `ConfirmFXParam` in `internal/daw` explicitly reject `NaN` and `Inf` as well as out-of-range values (`< 0` or `> 1`).
-- **Bounded execution & safe cancellation:** The tool loop is capped at `maxSteps = 8`. Cancelling a turn (`Stop`) takes effect between tool calls so a SysEx frame is never interrupted mid-flight. Track, plugin, and parameter names from the project are sanitized via `asName` (length cap 80, control characters stripped) before entering the model context.
+### Backend interface and registry
 
-## What FL Studio Allows and Does Not Allow
+`internal/daw/parameter.go` and `client.go` define `daw.Client` alongside narrow optional capability interfaces: `Describer`, `lister`, `reader`, `reverser`, `fxer`, `sendReader`, and `UndoGrouper`. All parameters use normalised values at the `daw.Client` boundary: `0.0` to `1.0` floats, `bool` toggles, and `1`-based insert tracks with Master listed as `0`. `FLStudio` folds FL Studio's `-1..1` pan and sparse 10-slot effect indexing internally. `internal/daw/registry.go` selects the backend from configuration, so `agent`, `mcpserver`, `app`, and `cmd/` contain zero FL-specific protocol code.
 
-**Allowed through FL Studio's scripting API:**
-- Read and set mixer track `volume`, `pan`, `mute`, and `solo`.
-- Set track-to-track send routing levels (`mixer.setRouteToLevel`).
-- Enumerate channel-rack instruments routed to a mixer track (`(channel, -1)`) and mixer insert effect slots (10 slots per track; gaps are compacted into a contiguous chain while preserving underlying slot indices).
-- Read and set parameters on loaded plugins by name (fetched in pages of up to 512 parameters, capped at 1024; parameter kinds are inferred from FL's value readout strings). VST instruments report parameter names (measured: 218 named parameters on Ample Guitar LP in 86 ms); Audio Unit wrappers typically leave parameter names blank (measured: 1 named parameter out of 4240 on an Audio Unit reverb), and wrapper MIDI CC entries are filtered out.
-- Transport `play` and `stop`, and `general.undo()` into FL's own undo history.
+### Preview plans and verbatim replay
 
-**Not allowed by FL Studio's scripting sandbox:**
-- Loading or instantiating new plugins on tracks or channels.
+Preview mode builds a separate `Orchestrator` backed by `NewPreviewTools(client)` with `dryRun: true` fixed at construction, so concurrent calls never share a mutable flag. Read-only tools still inspect the live project to keep the plan accurate, while changing tools emit `Planned{Description}` without modifying FL Studio. `Orchestrator.Apply(plan)` replays the exact `PlannedCall` JSON arguments verbatim in sequence, grouped with `GroupWrites`, and stops on the first error without calling the LLM again.
+
+### Allowlisted commands and prompt-injection defenses
+
+`device_Tonelab.py` dispatches only explicit `op` strings: `ping`, `tracks`, `undo`, `transport_state`, `play`, `stop`, `get`, `set`, `routeget`, `route`, `routeremove`, `fx`, `params`, `fxget`, and `fxset`. Inside it, `get` and `set` look up closed `GET` and `SET` maps. Arbitrary code execution, file access, plugin loading, and project save or delete actions do not exist.
+
+Both boundaries reject invalid numbers. `asNumber` in `internal/agent/tools.go` and `validateNormalized` and `ConfirmFXParam` in `internal/daw` reject `NaN`, `+Inf`, `-Inf`, and values outside `0` to `1`. See [Postmortem: NaN passed every range check](postmortems/nan-range-check.md).
+
+Track, plugin, and parameter names from the project are untrusted data. In `internal/codemode/sanitize.go`, `SanitizeDAWString` (`asName`) strips ASCII and Unicode control characters including ANSI escapes, collapses newlines and whitespace to single spaces, and caps length at `MaxDAWNameRunes = 64` runes. `QuoteDAWData` wraps project strings with `strconv.Quote` when placed into prose prompts in `Orchestrator.prompt()` or error messages, `sanitizeToolResult` scrubs `run_script` values and errors, and tool responses attach `UntrustedData` reminders.
+
+### Dynamic schema discovery and one tool catalogue
+
+`internal/agent/tools.go` has no static parameter list. `Tools.Definitions()` reads parameter names and kinds, `Numeric` or `Toggle`, from `daw.ParametersOf(client)` and registers optional tools only when the backend satisfies the matching interface. In `internal/agent/daw_tools.go`, `Tools.MCPDefinitions()` and `Tools.CallMCP()` form one canonical DAW tool catalogue used by both `internal/mcpserver` and `internal/codemode` for `APIDeclaration` and the JS `daw` runtime. `TestMCPAndScriptAPIDoNotDrift` checks that they match.
+
+### MCP annotations, local bridge, and protocol version
+
+`internal/mcpserver/mcpserver.go` maps `agent.Effect` to MCP `ToolAnnotations`: `Reads` sets `ReadOnlyHint: true`; `Changes` sets `DestructiveHint: false` and `IdempotentHint: true`; `Reverts` (`undo`) sets `DestructiveHint: true`; `run_script` sets `ReadOnlyHint: false`, `DestructiveHint: false`, and `IdempotentHint: false`. `OpenWorldHint` is `true` only for web tools (`Tool.Web`). All calls serialize behind a mutex, and changing calls are rate-limited by `ChangesPerSecond` (default `20`).
+
+Only one process can own the `Tonelab` CoreMIDI port at a time. To let the desktop app, CLI, and external MCP hosts share it, `internal/mcplocal` starts a token-authenticated HTTP MCP server on `127.0.0.1` and writes its endpoint to `daw-holder.json` in the user config directory.
+
+`github.com/modelcontextprotocol/go-sdk v1.8.0` supports `"2026-07-28"`, `"2025-11-25"`, `"2025-06-18"`, `"2025-03-26"`, and `"2024-11-05"`. Tonelab negotiates through the `initialize` handshake capped at `2025-11-25` over `mcp.StdioTransport` (`mcpstdio`) and stateful `mcp.StreamableHTTPHandler` with `Stateless: false` in `mcplocal`. Moving to stateless `2026-07-28`, using `server/discover` without `initialize` plus `Mcp-Protocol-Version` headers, would require switching `mcplocal` to `StreamableHTTPOptions{Stateless: true}`. That disallows server-to-client requests and `GET` or `DELETE` calls. It would also require moving or per-request scoping `agent.UndoSession`, `agent.ScriptWrites`, `turnGap`, and rate-limit state, which `mcpserver` currently stores in memory keyed by `request.Session`.
+
+### Token diet and system prompt prefix caching
+
+After the first `list_tracks` call, `Tools` caches sanitized track numbers and names in `t.known`. `Orchestrator.prompt()` appends `\n\nTracks as last read (untrusted project data, quoted): <known>...` at the **end** of `systemPrompt` and `codeModeSystemPrompt`. That keeps the base prompt byte-identical for LLM prefix caching and avoids extra `list_tracks` round trips. `Orchestrator.remember()` retains at most `maxRemembered = 4` prose turns and drops raw tool-call JSON payloads.
+
+### OpenTelemetry GenAI semantic conventions (`v1.37.0`)
+
+Tracing is opt-in via `OTEL_EXPORTER_OTLP_ENDPOINT` for OTLP/HTTP, or `TONELAB_TRACE=stdout` (stderr under MCP). `internal/agent/tracing.go` emits OpenTelemetry GenAI Semantic Conventions `v1.37.0` via `go.opentelemetry.io/otel/semconv/v1.37.0`:
+- Spans: `invoke_agent`, `chat`, `execute_tool`, and `readback.confirm`.
+- Standard attributes: `gen_ai.operation.name`, `gen_ai.agent.name` (`"tonelab"`), `gen_ai.request.model`, `gen_ai.tool.name`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, and `gen_ai.usage.cache_read.input_tokens`.
+- Privacy guard: `execute_tool` records sorted argument key names (`tool.arguments`) and omits argument values.
+
+### Guardrail on unnamed tracks
+
+`internal/agent/guardrail.go` enforces `DefaultMaxUnnamedTracks = 4` per turn (`Config.MaxUnnamedTracks`) across `set_param`, `set_fx_param`, `set_plugin_param`, `set_send_level`, and `remove_send`. Tracks named by the user and `"Master"` pass freely. Generic default names (blank, `Insert N`, or `Track N`) consume one budget slot per distinct track ID. Attempting to change a fifth unnamed track returns `unnamed_track_limit` and tells the agent to stop and ask the user.
+
+## What FL Studio allows and blocks
+
+Through FL Studio's scripting API, Tonelab can:
+- Read and set mixer track `volume`, `pan`, `mute`, and `solo`, with native `volume_db` readback.
+- Create, read via `mixer.getRouteToLevel` in scripting API v36+, adjust, and remove track-to-track sends.
+- Enumerate channel-rack instruments routed to a mixer track at `(channel, -1)` and mixer insert effect slots up to `MAX_SLOTS = 10`, compacted while preserving underlying indices.
+- Read and set parameters on loaded plugins, fetched in pages of `512` and capped at `1024`. VST instruments report parameter names cleanly: an audit measured `218` named parameters on Ample Guitar LP, while Audio Unit wrappers often leave parameter names blank, with `1` out of `4240` measured on an AU reverb. Wrapper MIDI CC entries are filtered out.
+- Run transport `play`, `stop`, and `transport_state` (`playing` plus normalized `position`), and call `general.undoUp()` for standalone DAW-level undo.
+
+FL Studio's scripting sandbox blocks:
+- Loading or instantiating new plugins, deleting tracks, and saving or closing projects.
 - Rendering or bouncing audio.
-- Opening network sockets or local files from inside `device_Tonelab.py` (both return `NULL` in FL's Python environment, which is why SysEx over CoreMIDI is used).
-- Programmatically binding the `Tonelab` virtual MIDI port in FL's MIDI Settings (the user enables and assigns the `Tonelab` input/output port once; FL attaches ~1 s after the port appears).
+- Opening network sockets or local files from inside `device_Tonelab.py`, where both return `NULL`.
+- Programmatically binding the `Tonelab` virtual MIDI port in FL's MIDI Settings.
 
-FL Studio MIDI scripting API v36 adds `mixer.getRouteToLevel`. Tonelab uses it
-to confirm send writes and exposes `get_send_level` over MCP. If the script
-cannot return a level, the write remains unverified.
+## Decision records and postmortems
+
+- [ADR 0001: SysEx over a virtual MIDI port for FL Studio](adr/0001-sysex-over-virtual-midi-for-fl-studio.md)
+- [ADR 0002: Reverse-order undo journal for Tonelab](adr/0002-own-undo-journal.md)
+- [ADR 0003: Fakes held to shared contract tests and async timing](adr/0003-fakes-held-to-shared-contract-tests.md)
+- [ADR 0004: Code Mode, a bounded goja JavaScript sandbox](adr/0004-code-mode-javascript-sandbox.md)
+- [ADR 0005: Evaluations and offline replay as a CI regression gate](adr/0005-evals-as-ci-gate.md)
+- [Postmortem: NaN passed every range check](postmortems/nan-range-check.md)
+- [Postmortem: FL Studio's undo history loses and reorders mixer changes](postmortems/fl-undo-loses-mixer-changes.md)

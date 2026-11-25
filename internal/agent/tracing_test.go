@@ -27,40 +27,119 @@ func TestTurnSpans(t *testing.T) {
 	var turnID, toolID string
 	for _, span := range spans {
 		counts[span.Name]++
-		if span.Name == "agent.turn" {
+		if span.Name == "invoke_agent" {
 			turnID = span.SpanContext.SpanID().String()
 		}
-		if span.Name == "tool.call" {
+		if span.Name == "execute_tool" {
 			toolID = span.SpanContext.SpanID().String()
 			if span.Parent.SpanID().String() == "0000000000000000" {
 				t.Error("tool has no parent")
 			}
 		}
 	}
-	if counts["agent.turn"] != 1 || counts["llm.call"] != 2 || counts["tool.call"] != 1 || counts["readback.confirm"] != 1 {
+	if counts["invoke_agent"] != 1 || counts["chat"] != 2 || counts["execute_tool"] != 1 || counts["readback.confirm"] != 1 {
 		t.Fatalf("span counts: %v", counts)
 	}
-	var sawUsage, sawTool bool
+	var sawTurn, sawUsage, sawTool bool
 	for _, span := range spans {
 		attrs := map[string]any{}
 		for _, a := range span.Attributes {
 			attrs[string(a.Key)] = a.Value.AsInterface()
 		}
-		if span.Name == "llm.call" && attrs["tokens.prompt"] == int64(100) && attrs["tokens.cached"] == int64(30) && attrs["tokens.completion"] == int64(20) && attrs["model"] == "test-model" && attrs["latency_ms"] != nil {
-			sawUsage = true
+		if span.Name == "invoke_agent" && attrs["gen_ai.operation.name"] == "invoke_agent" && attrs["gen_ai.agent.name"] == "tonelab" && attrs["gen_ai.request.model"] == "test-model" {
+			sawTurn = true
 		}
-		if span.Name == "tool.call" && attrs["tool.name"] == "set_param" && attrs["tool.status"] == "ok" && attrs["tool.arguments"] == "param_name,track_id,value" {
-			sawTool = true
+		if span.Name == "chat" {
+			if span.Parent.SpanID().String() != turnID {
+				t.Error("chat is not a child of invoke_agent")
+			}
+			for _, legacyKey := range []string{"tokens.prompt", "tokens.completion", "tokens.cached", "model"} {
+				if _, exists := attrs[legacyKey]; exists {
+					t.Errorf("unexpected legacy attribute %q on chat span", legacyKey)
+				}
+			}
+			if attrs["gen_ai.operation.name"] == "chat" &&
+				attrs["gen_ai.request.model"] == "test-model" &&
+				attrs["gen_ai.usage.input_tokens"] == int64(100) &&
+				attrs["gen_ai.usage.cache_read.input_tokens"] == int64(30) &&
+				attrs["gen_ai.usage.output_tokens"] == int64(20) &&
+				attrs["latency_ms"] != nil {
+				sawUsage = true
+			}
 		}
-		if span.Name == "tool.call" && span.Parent.SpanID().String() != turnID {
+		if span.Name == "execute_tool" {
+			if _, exists := attrs["tool.name"]; exists {
+				t.Error("unexpected legacy attribute tool.name on execute_tool span")
+			}
+			if attrs["gen_ai.operation.name"] == "execute_tool" &&
+				attrs["gen_ai.tool.name"] == "set_param" &&
+				attrs["tool.status"] == "ok" &&
+				attrs["tool.arguments"] == "param_name,track_id,value" {
+				sawTool = true
+			}
+		}
+		if span.Name == "execute_tool" && span.Parent.SpanID().String() != turnID {
 			t.Error("tool is not a child of the turn")
 		}
 		if span.Name == "readback.confirm" && span.Parent.SpanID().String() != toolID {
 			t.Error("confirmation is not a child of the tool")
 		}
 	}
-	if !sawUsage || !sawTool {
-		t.Fatalf("missing usage or tool attributes: usage=%t tool=%t", sawUsage, sawTool)
+	if !sawTurn || !sawUsage || !sawTool {
+		t.Fatalf("missing semconv attributes: turn=%t usage=%t tool=%t", sawTurn, sawUsage, sawTool)
+	}
+}
+
+func TestApplySpans(t *testing.T) {
+	exporter := tracetest.NewInMemoryExporter()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+	previous := otel.GetTracerProvider()
+	otel.SetTracerProvider(provider)
+	t.Cleanup(func() { otel.SetTracerProvider(previous); _ = provider.Shutdown(t.Context()) })
+
+	o := agent.NewOrchestrator(agent.Config{Model: "apply-model"}, agent.NewTools(newFakeDAW()))
+	response := o.Apply([]agent.PlannedCall{{Tool: "set_param", Arguments: `{"track_id":1,"param_name":"mute","value":true}`}})
+	if response.Error != nil {
+		t.Fatal(response.Error)
+	}
+
+	spans := exporter.GetSpans()
+	counts := map[string]int{}
+	var turnID, toolID string
+	for _, span := range spans {
+		counts[span.Name]++
+		if span.Name == "invoke_agent" {
+			turnID = span.SpanContext.SpanID().String()
+		}
+		if span.Name == "execute_tool" {
+			toolID = span.SpanContext.SpanID().String()
+		}
+	}
+	if counts["invoke_agent"] != 1 || counts["execute_tool"] != 1 || counts["readback.confirm"] != 1 {
+		t.Fatalf("apply span counts: %v", counts)
+	}
+	for _, span := range spans {
+		attrs := map[string]any{}
+		for _, a := range span.Attributes {
+			attrs[string(a.Key)] = a.Value.AsInterface()
+		}
+		switch span.Name {
+		case "invoke_agent":
+			if attrs["gen_ai.operation.name"] != "invoke_agent" || attrs["gen_ai.request.model"] != "apply-model" {
+				t.Fatalf("unexpected invoke_agent attrs: %v", attrs)
+			}
+		case "execute_tool":
+			if span.Parent.SpanID().String() != turnID {
+				t.Error("execute_tool is not a child of invoke_agent")
+			}
+			if attrs["gen_ai.operation.name"] != "execute_tool" || attrs["gen_ai.tool.name"] != "set_param" {
+				t.Fatalf("unexpected execute_tool attrs: %v", attrs)
+			}
+		case "readback.confirm":
+			if span.Parent.SpanID().String() != toolID {
+				t.Error("readback.confirm is not a child of execute_tool")
+			}
+		}
 	}
 }
 
