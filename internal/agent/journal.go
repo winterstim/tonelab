@@ -122,7 +122,7 @@ func (t *Tools) WriteFX(ctx context.Context, track, fx, param int, name string, 
 		return err
 	}
 	if old != value {
-		t.recordWrite(ctx, undoEntry{Track: track, Param: fmt.Sprintf("fx:%d:%s", fx, name), Value: old, restore: func(context.Context) bool {
+		t.recordWrite(ctx, undoEntry{Track: track, Param: fmt.Sprintf("fx:%d:%s", fx, asName(name)), Value: old, restore: func(context.Context) bool {
 			if err := source.SetFXParam(track, fx, param, old); err != nil {
 				return false
 			}

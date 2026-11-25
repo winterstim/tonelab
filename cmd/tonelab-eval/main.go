@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -340,7 +341,9 @@ func runFake(s scenario, f *dawtest.Fake, model, base, keystr, cache, mode strin
 	o.Final = f.Snapshot()
 	r := score(s, o)
 	r.LatencyMS = float64(time.Since(start).Microseconds()) / 1000
-	r.Cost = (float64(r.Tokens.Prompt-r.Tokens.Cached)*rate.Input + float64(r.Tokens.Cached)*rate.Cached + float64(r.Tokens.Completion)*rate.Output) / 1e6
+	if cost, ok := r.Tokens.Cost(map[string]agent.Price{model: {Input: rate.Input, Cached: rate.Cached, Output: rate.Output}}, model); ok {
+		r.Cost = cost
+	}
 	return r
 }
 func percent(p *float64) string {
@@ -384,7 +387,7 @@ func compareTable(toolsRep, codeRep report) string {
 	return b.String()
 }
 
-func runReport(root string, ss []scenario, runs int, model, base, apiKey, cache, mode string, rate rates, pause time.Duration, retries int) (report, error) {
+func runReport(root string, ss []scenario, runs int, model, base, apiKey, cache, mode string, rate rates, pause time.Duration, retries int, hook scenarioHook) (report, error) {
 	rep := report{Mode: mode, Model: model, Cache: cache, Rates: rate, Categories: map[string]metrics{}}
 	groups := map[string][]result{}
 	for _, s := range ss {
@@ -396,6 +399,9 @@ func runReport(root string, ss []scenario, runs int, model, base, apiKey, cache,
 			for attempt := 0; attempt <= retries; attempt++ {
 				if attempt > 0 || pause > 0 {
 					time.Sleep(pause * time.Duration(1+3*attempt))
+				}
+				if hook != nil {
+					hook.begin(s, mode)
 				}
 				r, err = runWithRoot(root, s, model, base, apiKey, cache, mode, rate)
 				if err != nil || !providerTrouble(r) {
@@ -422,55 +428,135 @@ func main() {
 		os.Exit(1)
 	}
 }
+
 func mainErr() error {
-	pause := flag.Duration("pause", 0, "wait between scenarios, for rate-limited endpoints")
-	retries := flag.Int("retries", 2, "reruns of a scenario that hit a provider rate limit or timeout")
-	model := flag.String("model", "gpt-4.1-nano", "model")
-	mode := flag.String("mode", agent.ModeTools, "tools, code, or both")
-	runs := flag.Int("runs", 1, "runs per scenario")
-	cache := flag.String("cache", "on", "on or off")
-	only := flag.String("only", "", "category")
-	out := flag.String("out", "eval-results.json", "JSON output path")
-	smoke := flag.Bool("smoke", false, "run the smoke scenario file only")
-	limit := flag.Int("limit", 0, "maximum number of scenarios")
-	threshold := flag.String("thresholds", "", "threshold JSON path")
-	in := flag.Float64("input-rate", 0.10, "input USD per million tokens")
-	cached := flag.Float64("cached-rate", 0.025, "cached input USD per million tokens")
-	output := flag.Float64("output-rate", 0.40, "output USD per million tokens")
-	flag.Parse()
+	return runEval("eval", os.Args[1:], os.Stdout, os.Stderr)
+}
+
+func resolveRates(model string, in, cached, output float64, explicit map[string]bool) rates {
+	r := rates{Input: in, Cached: cached, Output: output}
+	if p, ok := agent.PriceForModel(model); ok {
+		if !explicit["input-rate"] {
+			r.Input = p.Input
+		}
+		if !explicit["cached-rate"] {
+			r.Cached = p.Cached
+		}
+		if !explicit["output-rate"] {
+			r.Output = p.Output
+		}
+	}
+	return r
+}
+
+func runEval(root string, args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("tonelab-eval", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	pause := fs.Duration("pause", 0, "wait between scenarios, for rate-limited endpoints")
+	retries := fs.Int("retries", 2, "reruns of a scenario that hit a provider rate limit or timeout")
+	model := fs.String("model", "gpt-4.1-nano", "model")
+	mode := fs.String("mode", agent.ModeTools, "tools, code, or both")
+	runs := fs.Int("runs", 1, "runs per scenario")
+	cache := fs.String("cache", "on", "on or off")
+	only := fs.String("only", "", "category")
+	out := fs.String("out", "eval-results.json", "JSON output path")
+	smoke := fs.Bool("smoke", false, "run the smoke scenario file only")
+	limit := fs.Int("limit", 0, "maximum number of scenarios")
+	threshold := fs.String("thresholds", "", "threshold JSON path")
+	recordPath := fs.String("record", "", "record OpenAI-compatible HTTP exchanges to replay cassette JSON")
+	replayPath := fs.String("replay", "", "replay recorded LLM turns from cassette JSON offline")
+	in := fs.Float64("input-rate", 0, "input USD per million tokens (defaults to model rate if known)")
+	cached := fs.Float64("cached-rate", 0, "cached input USD per million tokens (defaults to model rate if known)")
+	output := fs.Float64("output-rate", 0, "output USD per million tokens (defaults to model rate if known)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	explicit := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) {
+		explicit[f.Name] = true
+	})
+
 	if *runs < 1 || (*cache != "on" && *cache != "off") || *limit < 0 {
 		return errors.New("invalid runs, limit, or cache")
 	}
+	if *recordPath != "" && *replayPath != "" {
+		return errors.New("cannot use -record and -replay together")
+	}
+
+	var repServer *replayer
+	var recServer *recorder
+	var hook scenarioHook
+	var apiKey, base string
+
+	if *replayPath != "" {
+		var err error
+		repServer, err = newReplayer(*replayPath)
+		if err != nil {
+			return err
+		}
+		defer repServer.Close()
+		if !explicit["model"] && repServer.data.Model != "" {
+			*model = repServer.data.Model
+		}
+		if !explicit["mode"] && repServer.data.Mode != "" {
+			*mode = repServer.data.Mode
+		}
+		base = repServer.BaseURL()
+		apiKey = "replay"
+		hook = repServer
+	} else {
+		apiKey = os.Getenv("OPENAI_API_KEY")
+		if apiKey == "" {
+			return errors.New("OPENAI_API_KEY is required")
+		}
+		base = os.Getenv("OPENAI_BASE_URL")
+		if base == "" {
+			base = "https://api.openai.com/v1"
+		}
+	}
+
 	if *mode != agent.ModeTools && *mode != agent.ModeCode && *mode != "both" {
 		return fmt.Errorf("invalid mode %q: expected tools, code, or both", *mode)
 	}
-	apiKey := os.Getenv("OPENAI_API_KEY")
-	if apiKey == "" {
-		return errors.New("OPENAI_API_KEY is required")
+
+	if *recordPath != "" {
+		recServer = newRecorder(base, *model, *mode)
+		defer recServer.Close()
+		base = recServer.BaseURL()
+		hook = recServer
 	}
-	base := os.Getenv("OPENAI_BASE_URL")
-	if base == "" {
-		base = "https://api.openai.com/v1"
-	}
-	ss, err := loadScenarios("eval", *only, *smoke)
+
+	ss, err := loadScenarios(root, *only, *smoke)
 	if err != nil {
 		return err
 	}
 	if *limit > 0 && *limit < len(ss) {
 		ss = ss[:*limit]
 	}
-	rate := rates{*in, *cached, *output}
+	rate := resolveRates(*model, *in, *cached, *output, explicit)
 
 	var payload any
 	var md string
 	var checkReports []report
 
 	if *mode == "both" {
-		toolsRep, err := runReport("eval", ss, *runs, *model, base, apiKey, *cache, agent.ModeTools, rate, *pause, *retries)
+		toolsSS := ss
+		codeSS := ss
+		if repServer != nil {
+			toolsSS, err = filterForReplay(ss, agent.ModeTools, repServer, stderr)
+			if err != nil {
+				return err
+			}
+			codeSS, err = filterForReplay(ss, agent.ModeCode, repServer, stderr)
+			if err != nil {
+				return err
+			}
+		}
+		toolsRep, err := runReport(root, toolsSS, *runs, *model, base, apiKey, *cache, agent.ModeTools, rate, *pause, *retries, hook)
 		if err != nil {
 			return err
 		}
-		codeRep, err := runReport("eval", ss, *runs, *model, base, apiKey, *cache, agent.ModeCode, rate, *pause, *retries)
+		codeRep, err := runReport(root, codeSS, *runs, *model, base, apiKey, *cache, agent.ModeCode, rate, *pause, *retries, hook)
 		if err != nil {
 			return err
 		}
@@ -478,13 +564,31 @@ func mainErr() error {
 		md = compareTable(toolsRep, codeRep)
 		checkReports = []report{toolsRep, codeRep}
 	} else {
-		rep, err := runReport("eval", ss, *runs, *model, base, apiKey, *cache, *mode, rate, *pause, *retries)
+		runSS := ss
+		if repServer != nil {
+			runSS, err = filterForReplay(ss, *mode, repServer, stderr)
+			if err != nil {
+				return err
+			}
+		}
+		rep, err := runReport(root, runSS, *runs, *model, base, apiKey, *cache, *mode, rate, *pause, *retries, hook)
 		if err != nil {
 			return err
 		}
 		payload = rep
 		md = table(rep)
 		checkReports = []report{rep}
+	}
+
+	if repServer != nil {
+		if err := repServer.verify(); err != nil {
+			return err
+		}
+	}
+	if recServer != nil {
+		if err := recServer.write(*recordPath); err != nil {
+			return err
+		}
 	}
 
 	data, err := json.MarshalIndent(payload, "", "  ")
@@ -494,7 +598,7 @@ func mainErr() error {
 	if err = os.WriteFile(*out, append(data, '\n'), 0644); err != nil {
 		return err
 	}
-	fmt.Print(md)
+	fmt.Fprint(stdout, md)
 	if err = os.WriteFile(strings.TrimSuffix(*out, filepath.Ext(*out))+".md", []byte(md), 0644); err != nil {
 		return err
 	}

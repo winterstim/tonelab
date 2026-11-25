@@ -358,7 +358,12 @@ func (t *Tools) callPluginParam(ctx context.Context, name string, args json.RawM
 		return failure("unknown_plugin", "Plugin not found.")
 	}
 	if name == "list_plugin_params" {
-		return Result{Value: plugin.Params}
+		params := make([]daw.FXParam, len(plugin.Params))
+		for i, p := range plugin.Params {
+			p.Name = asName(p.Name)
+			params[i] = p
+		}
+		return Result{Value: params, UntrustedData: untrustedProjectDataNote}
 	}
 	var param *daw.FXParam
 	for i := range plugin.Params {
@@ -367,6 +372,17 @@ func (t *Tools) callPluginParam(ctx context.Context, name string, args json.RawM
 				return failure("ambiguous_parameter", "More than one parameter has that name.")
 			}
 			param = &plugin.Params[i]
+		}
+	}
+	if param == nil {
+		// Also match against the sanitized parameter name returned by list_plugin_params.
+		for i := range plugin.Params {
+			if asName(plugin.Params[i].Name) == v.Name {
+				if param != nil {
+					return failure("ambiguous_parameter", "More than one parameter has that name.")
+				}
+				param = &plugin.Params[i]
+			}
 		}
 	}
 	if param == nil {
@@ -379,24 +395,29 @@ func (t *Tools) callPluginParam(ctx context.Context, name string, args json.RawM
 		}
 		return Result{Value: value}
 	}
+	if errRes := t.guardUnnamedTrack(ctx, v.Track); errRes != nil {
+		return *errRes
+	}
 	if t.dryRun {
 		return Result{Value: Planned{
-			Description: fmt.Sprintf("set %q on %q (track %d) to %v", param.Name, plugin.Name, v.Track, *v.Value),
+			Description: fmt.Sprintf("set %s on %s (track %d) to %v", quoteDAWData(param.Name), quoteDAWData(plugin.Name), v.Track, *v.Value),
 		}}
 	}
-	if err := t.WriteFX(ctx, v.Track, v.FX, param.Number, v.Name, *v.Value); err != nil {
+	safeFX := asName(plugin.Name)
+	safeParam := asName(param.Name)
+	if err := t.WriteFX(ctx, v.Track, v.FX, param.Number, safeParam, *v.Value); err != nil {
 		return failure("daw_command_failed", err.Error())
 	}
-	applied := AppliedFX{Track: v.Track, FX: v.FX, FXName: plugin.Name, Param: param.Number, Name: param.Name, Requested: *v.Value}
+	applied := AppliedFX{Track: v.Track, FX: v.FX, FXName: safeFX, Param: param.Number, Name: safeParam, Requested: *v.Value}
 	_, span := otel.Tracer("tonelab/agent").Start(ctx, "readback.confirm")
 	confirmed, err := source.ConfirmFXParam(v.Track, v.FX, param.Number, confirmTimeout)
 	span.End()
 	if err != nil {
 		applied.Note = "The DAW did not report this parameter back, so the change is unverified."
-		return Result{Value: applied}
+		return Result{Value: applied, UntrustedData: untrustedProjectDataNote}
 	}
 	applied.Confirmed = &confirmed
-	return Result{Value: applied}
+	return Result{Value: applied, UntrustedData: untrustedProjectDataNote}
 }
 
 func (t *Tools) callTransport(ctx context.Context, name string) Result {
@@ -534,5 +555,9 @@ func (t *Tools) RunScript(ctx context.Context, args json.RawMessage) Result {
 			Error: &Error{Code: scriptRes.Error.Code, Message: scriptRes.Error.Message},
 		}
 	}
-	return Result{Value: scriptRes}
+	res := Result{Value: scriptRes}
+	if scriptRes.DAWCalls > 0 {
+		res.UntrustedData = untrustedProjectDataNote
+	}
+	return res
 }

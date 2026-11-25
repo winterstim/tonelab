@@ -26,10 +26,14 @@ const (
 // model to a host of its own choosing later.
 func (t *Tools) BeginTurn() {
 	t.searchMu.Lock()
-	defer t.searchMu.Unlock()
 	t.offered = nil
 	t.searched = nil
 	t.read = nil
+	t.searchMu.Unlock()
+
+	t.unnamedMu.Lock()
+	t.unnamed = nil
+	t.unnamedMu.Unlock()
 }
 
 // offer records a search's results as readable, and the query as spent. A

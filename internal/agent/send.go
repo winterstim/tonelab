@@ -83,6 +83,11 @@ func (t *Tools) sendLevel(ctx context.Context, name string, args json.RawMessage
 	if !ok {
 		return domainFailure(daw.ErrNotReadable)
 	}
+	if writing || removing {
+		if errRes := t.guardUnnamedTrack(ctx, req.Track); errRes != nil {
+			return *errRes
+		}
+	}
 	if t.dryRun && (writing || removing) {
 		return Result{Value: Planned{Description: fmt.Sprintf("%s from track %d to track %d", name, req.Track, req.Destination)}}
 	}

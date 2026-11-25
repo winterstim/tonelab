@@ -10,6 +10,18 @@ type Price struct {
 	Output float64 `json:"output"`
 }
 
+// DefaultPrices maps known model IDs to their published USD rates per million tokens.
+var DefaultPrices = map[string]Price{
+	"gemini-3.5-flash-lite": {Input: 0.30, Cached: 0.03, Output: 2.50},
+	"gpt-4.1-nano":          {Input: 0.10, Cached: 0.025, Output: 0.40},
+}
+
+// PriceForModel returns the default USD per-million-token rates for a known model.
+func PriceForModel(model string) (Price, bool) {
+	p, ok := DefaultPrices[model]
+	return p, ok
+}
+
 // Cost returns the cost of reported usage. The boolean is false if the model
 // has no configured price, so missing prices never masquerade as free usage.
 func (t Tokens) Cost(prices map[string]Price, model string) (float64, bool) {

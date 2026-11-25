@@ -221,9 +221,9 @@ func (t *Tools) listFX(args json.RawMessage) Result {
 
 	summary := make([]FXSummary, 0, len(chain))
 	for _, fx := range chain {
-		summary = append(summary, FXSummary{FX: fx.Number, Name: fx.Name, ParamCount: len(fx.Params)})
+		summary = append(summary, FXSummary{FX: fx.Number, Name: asName(fx.Name), ParamCount: len(fx.Params)})
 	}
-	return Result{Value: FXList{FX: summary}}
+	return Result{Value: FXList{FX: summary}, UntrustedData: untrustedProjectDataNote}
 }
 
 // findParams matches query words against parameter and effect names. It is
@@ -270,17 +270,17 @@ func (t *Tools) findParams(args json.RawMessage) Result {
 				}
 			}
 			if score > 0 {
-				found = append(found, scored{ParamMatch{FX: fx.Number, FXName: fx.Name, Param: param.Number, Name: param.Name, Kind: param.Kind, Steps: param.Steps}, score})
+				found = append(found, scored{ParamMatch{FX: fx.Number, FXName: asName(fx.Name), Param: param.Number, Name: asName(param.Name), Kind: param.Kind, Steps: param.Steps}, score})
 			}
 		}
 	}
 	if len(found) == 0 {
 		names := make([]string, 0, len(chain))
 		for _, fx := range chain {
-			names = append(names, fx.Name)
+			names = append(names, quoteDAWData(fx.Name))
 		}
-		return failure("no_match", fmt.Sprintf("No parameter on track %d matches %q. The effects there are: %s. Try other words, or list_fx.",
-			track, *decoded.Query, strings.Join(names, ", ")))
+		return failure("no_match", fmt.Sprintf("No parameter on track %d matches %s. The effects there are: %s. Try other words, or list_fx.",
+			track, quoteDAWData(*decoded.Query), strings.Join(names, ", ")))
 	}
 	sort.SliceStable(found, func(i, j int) bool { return found[i].score > found[j].score })
 	if len(found) > maxMatches {
@@ -290,7 +290,7 @@ func (t *Tools) findParams(args json.RawMessage) Result {
 	for _, one := range found {
 		matches = append(matches, one.match)
 	}
-	return Result{Value: ParamMatches{Matches: matches, Note: noteIf(stale)}}
+	return Result{Value: ParamMatches{Matches: matches, Note: noteIf(stale)}, UntrustedData: untrustedProjectDataNote}
 }
 
 func noteIf(stale bool) string {
@@ -339,7 +339,7 @@ func (t *Tools) locate(args json.RawMessage) (int, daw.FX, daw.FXParam, fxArgs, 
 		}
 	}
 	return 0, daw.FX{}, daw.FXParam{}, decoded, ptr(failure("unknown_param",
-		fmt.Sprintf("%q has no param_id %d among its %d named parameters. Use find_params.", fx.Name, paramID, len(fx.Params))))
+		fmt.Sprintf("%s has no param_id %d among its %d named parameters. Use find_params.", quoteDAWData(fx.Name), paramID, len(fx.Params))))
 }
 
 func (t *Tools) getFXParam(args json.RawMessage) Result {
@@ -349,9 +349,9 @@ func (t *Tools) getFXParam(args json.RawMessage) Result {
 	}
 	value, err := t.daw.(fxer).ReadFXParam(track, fx.Number, param.Number, readTimeout)
 	if err != nil {
-		return failure("value_unknown", fmt.Sprintf("The DAW has not reported %q on %q: %v", param.Name, fx.Name, err))
+		return failure("value_unknown", fmt.Sprintf("The DAW has not reported %s on %s: %v", quoteDAWData(param.Name), quoteDAWData(fx.Name), err))
 	}
-	return Result{Value: ReadFX{track, fx.Number, fx.Name, param.Number, param.Name, value}}
+	return Result{Value: ReadFX{track, fx.Number, asName(fx.Name), param.Number, asName(param.Name), value}, UntrustedData: untrustedProjectDataNote}
 }
 
 func (t *Tools) setFXParam(ctx context.Context, args json.RawMessage) Result {
@@ -363,23 +363,28 @@ func (t *Tools) setFXParam(ctx context.Context, args json.RawMessage) Result {
 	if !ok {
 		return invalidArguments("value must be a number from 0.0 to 1.0")
 	}
+	if errRes := t.guardUnnamedTrack(ctx, track); errRes != nil {
+		return *errRes
+	}
 	if t.dryRun {
 		return Result{Value: Planned{
-			Description: fmt.Sprintf("set %q on %q (track %d) to %v", param.Name, fx.Name, track, value),
+			Description: fmt.Sprintf("set %s on %s (track %d) to %v", quoteDAWData(param.Name), quoteDAWData(fx.Name), track, value),
 		}}
 	}
 	source := t.daw.(fxer)
-	if err := t.WriteFX(ctx, track, fx.Number, param.Number, param.Name, value); err != nil {
-		return t.domainFailureFor(param.Name, err)
+	safeFX := asName(fx.Name)
+	safeParam := asName(param.Name)
+	if err := t.WriteFX(ctx, track, fx.Number, param.Number, safeParam, value); err != nil {
+		return t.domainFailureFor(safeParam, err)
 	}
-	applied := AppliedFX{Track: track, FX: fx.Number, FXName: fx.Name, Param: param.Number, Name: param.Name, Requested: value}
+	applied := AppliedFX{Track: track, FX: fx.Number, FXName: safeFX, Param: param.Number, Name: safeParam, Requested: value}
 	_, span := otel.Tracer("tonelab/agent").Start(ctx, "readback.confirm")
 	confirmed, err := source.ConfirmFXParam(track, fx.Number, param.Number, confirmTimeout)
 	span.End()
 	if err != nil {
 		applied.Note = "The DAW did not report this parameter back, so the change is unverified."
-		return Result{Value: applied}
+		return Result{Value: applied, UntrustedData: untrustedProjectDataNote}
 	}
 	applied.Confirmed = &confirmed
-	return Result{Value: applied}
+	return Result{Value: applied, UntrustedData: untrustedProjectDataNote}
 }

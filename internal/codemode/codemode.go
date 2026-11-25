@@ -537,7 +537,7 @@ func setupSandbox(
 				throwRange(err.Error())
 			}
 
-			toolRes := invoker(ctx, def.Name, argsJSON)
+			toolRes := sanitizeToolResult(def.Name, invoker(ctx, def.Name, argsJSON))
 			outcomeBytes, _ := json.Marshal(toolRes)
 			res.Steps = append(res.Steps, Step{
 				Tool:      def.Name,
