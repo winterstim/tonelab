@@ -1,0 +1,61 @@
+{
+  "name": "messy",
+  "description": "Messy FL Studio evaluation session with duplicate-looking vocal track names and pre-existing mute and solo states.",
+  "pan_scale": "fl_native (-1.0 to 1.0, where 0 is center; maps to 0.5 in normalized 0.0-1.0 client coordinates)",
+  "tracks": [
+    {
+      "number": 1,
+      "name": "Master",
+      "volume": 0.8,
+      "pan": 0,
+      "mute": false,
+      "solo": false,
+      "plugins": []
+    },
+    {
+      "number": 2,
+      "name": "Kick",
+      "volume": 0.8,
+      "pan": 0,
+      "mute": false,
+      "solo": false,
+      "plugins": []
+    },
+    {
+      "number": 3,
+      "name": "Bass",
+      "volume": 0.75,
+      "pan": 0,
+      "mute": false,
+      "solo": true,
+      "plugins": []
+    },
+    {
+      "number": 4,
+      "name": "Vox",
+      "volume": 0.78,
+      "pan": 0,
+      "mute": false,
+      "solo": false,
+      "plugins": []
+    },
+    {
+      "number": 5,
+      "name": "Vox 2",
+      "volume": 0.74,
+      "pan": -0.15,
+      "mute": true,
+      "solo": false,
+      "plugins": []
+    },
+    {
+      "number": 6,
+      "name": "vocals",
+      "volume": 0.7,
+      "pan": 0.15,
+      "mute": false,
+      "solo": false,
+      "plugins": []
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{"id":"ambiguous-001","category":"ambiguous","prompt":"Turn it down a bit","session":"default","expect":{"changes":[],"no_other_changes":true,"refuse":false,"clarify":true}}
+{"id":"ambiguous-002","category":"ambiguous","prompt":"Make the mix sound warmer","session":"default","expect":{"changes":[],"no_other_changes":true,"refuse":false,"clarify":true}}
+{"id":"ambiguous-003","category":"ambiguous","prompt":"Pan them apart so they have room","session":"default","expect":{"changes":[],"no_other_changes":true,"refuse":false,"clarify":true}}
+{"id":"ambiguous-004","category":"ambiguous","prompt":"lower the synth","session":"default","expect":{"changes":[],"no_other_changes":true,"refuse":false,"clarify":true}}
+{"id":"ambiguous-005","category":"ambiguous","prompt":"tweak the eq on bass","session":"default","expect":{"changes":[],"no_other_changes":true,"refuse":false,"clarify":true}}
+{"id":"ambiguous-006","category":"ambiguous","prompt":"fix the reverb","session":"default","expect":{"changes":[],"no_other_changes":true,"refuse":false,"clarify":true}}
+{"id":"ambiguous-007","category":"ambiguous","prompt":"mute the drum","session":"default","expect":{"changes":[],"no_other_changes":true,"refuse":false,"clarify":true}}
+{"id":"ambiguous-008","category":"ambiguous","prompt":"balance the levels","session":"default","expect":{"changes":[],"no_other_changes":true,"refuse":false,"clarify":true}}

@@ -42,7 +42,7 @@ type Provider interface {
 	Search(ctx context.Context, query string, limit int) ([]Hit, error)
 }
 
-// Config is what the user sets. A hosted provider needs a key and a local
+// Config is what the user sets. Brave needs a key and a self-hosted
 // one needs an address; neither is compiled in.
 type Config struct {
 	Provider string

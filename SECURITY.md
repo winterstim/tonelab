@@ -1,14 +1,7 @@
 # Security
 
-Tonelab holds API keys for your model endpoint and, optionally, a search
-provider. They are stored in your user config file with owner-only
-permissions and are never sent to the window or written to logs.
+Tonelab stores API keys for your configured model endpoint (and optional web search provider) in your local macOS user config file (`~/Library/Application Support/tonelab/config.json`) with owner-only permissions. Keys are never sent to the frontend window or written to logs.
 
-The agent can only reach the DAW through an allowlist inside each backend:
-mixer parameters, plugin parameters, transport and undo. Nothing that closes
-a project, deletes tracks or renders is reachable, whatever the model is
-told.
+The agent can only reach FL Studio through the closed command allowlist in `internal/daw/flstudio/device_Tonelab.py` over the local `Tonelab` CoreMIDI virtual port: mixer parameters, track routing, loaded plugin parameters, transport play/stop, and FL Studio's native undo. Operations that delete tracks, close FL Studio, load plugins, or render audio are not exposed, regardless of what the model is prompted with.
 
-To report a vulnerability, open a private security advisory on this
-repository or email timohasmile@gmail.com. Please do not open a public
-issue for security problems.
+To report a vulnerability, open a private security advisory on this repository or email timohasmile@gmail.com. Please do not open a public issue for security problems.

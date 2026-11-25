@@ -1,0 +1,180 @@
+{
+  "name": "band",
+  "description": "14-track live band FL Studio evaluation session with split drums, bass DI/amp, stereo guitars, keys, three vocal tracks, and two FX return buses with sends and plugins.",
+  "pan_scale": "fl_native (-1.0 to 1.0, where 0 is center; maps to 0.5 in normalized 0.0-1.0 client coordinates)",
+  "tracks": [
+    {
+      "number": 1,
+      "name": "Kick",
+      "volume": 0.8,
+      "pan": 0,
+      "mute": false,
+      "solo": false,
+      "plugins": []
+    },
+    {
+      "number": 2,
+      "name": "Snare",
+      "volume": 0.78,
+      "pan": 0,
+      "mute": false,
+      "solo": false,
+      "plugins": []
+    },
+    {
+      "number": 3,
+      "name": "Hats",
+      "volume": 0.65,
+      "pan": -0.2,
+      "mute": false,
+      "solo": false,
+      "plugins": []
+    },
+    {
+      "number": 4,
+      "name": "Overheads",
+      "volume": 0.7,
+      "pan": 0.1,
+      "mute": false,
+      "solo": false,
+      "plugins": []
+    },
+    {
+      "number": 5,
+      "name": "Bass DI",
+      "volume": 0.75,
+      "pan": 0,
+      "mute": false,
+      "solo": false,
+      "plugins": [
+        {
+          "name": "Fruity Parametric EQ 2",
+          "params": {
+            "Band 1 level": 0.5,
+            "Band 1 freq": 0.2,
+            "Band 2 level": 0.5
+          }
+        }
+      ]
+    },
+    {
+      "number": 6,
+      "name": "Bass Amp",
+      "volume": 0.68,
+      "pan": 0,
+      "mute": false,
+      "solo": false,
+      "plugins": []
+    },
+    {
+      "number": 7,
+      "name": "Guitar L",
+      "volume": 0.72,
+      "pan": -0.4,
+      "mute": false,
+      "solo": false,
+      "sends": {
+        "Reverb Bus": 0.2,
+        "Delay Bus": 0.1
+      },
+      "plugins": []
+    },
+    {
+      "number": 8,
+      "name": "Guitar R",
+      "volume": 0.72,
+      "pan": 0.4,
+      "mute": false,
+      "solo": false,
+      "sends": {
+        "Reverb Bus": 0.2,
+        "Delay Bus": 0.1
+      },
+      "plugins": []
+    },
+    {
+      "number": 9,
+      "name": "Keys",
+      "volume": 0.7,
+      "pan": 0.15,
+      "mute": false,
+      "solo": false,
+      "plugins": []
+    },
+    {
+      "number": 10,
+      "name": "Lead Vox",
+      "volume": 0.85,
+      "pan": 0,
+      "mute": false,
+      "solo": false,
+      "sends": {
+        "Reverb Bus": 0.25,
+        "Delay Bus": 0.15
+      },
+      "plugins": []
+    },
+    {
+      "number": 11,
+      "name": "Harmony 1",
+      "volume": 0.68,
+      "pan": -0.25,
+      "mute": false,
+      "solo": false,
+      "sends": {
+        "Reverb Bus": 0.3,
+        "Delay Bus": 0.15
+      },
+      "plugins": []
+    },
+    {
+      "number": 12,
+      "name": "Harmony 2",
+      "volume": 0.68,
+      "pan": 0.25,
+      "mute": false,
+      "solo": false,
+      "sends": {
+        "Reverb Bus": 0.3,
+        "Delay Bus": 0.15
+      },
+      "plugins": []
+    },
+    {
+      "number": 13,
+      "name": "Reverb Bus",
+      "volume": 0.55,
+      "pan": 0,
+      "mute": false,
+      "solo": false,
+      "plugins": [
+        {
+          "name": "Fruity Reverb 2",
+          "params": {
+            "Wet": 0.85,
+            "Size": 0.6,
+            "Decay": 0.45
+          }
+        }
+      ]
+    },
+    {
+      "number": 14,
+      "name": "Delay Bus",
+      "volume": 0.5,
+      "pan": 0,
+      "mute": false,
+      "solo": false,
+      "plugins": [
+        {
+          "name": "Fruity Delay 3",
+          "params": {
+            "Wet": 0.8,
+            "Time": 0.35,
+            "Feedback": 0.3
+          }
+        }
+      ]
+    }
+  ]
+}

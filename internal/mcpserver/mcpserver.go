@@ -92,7 +92,6 @@ func New(tools *agent.Tools, opts Options) *mcp.Server {
 		name := name
 		srv.AddTool(&mcp.Tool{Name: name, Description: "Ask FL Studio to " + name + ".", InputSchema: map[string]any{"type": "object", "properties": map[string]any{}}, Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(false), IdempotentHint: true, OpenWorldHint: ptr(false)}}, s.call(name))
 	}
-	srv.AddTool(&mcp.Tool{Name: "set_send_level", Description: "Set the send level to a destination mixer track, normalized from 0 to 1.", InputSchema: map[string]any{"type": "object", "properties": map[string]any{"track_id": map[string]any{"type": "integer", "minimum": 1}, "destination": map[string]any{"type": "integer", "minimum": 1}, "value": map[string]any{"type": "number", "minimum": 0, "maximum": 1}}, "required": []string{"track_id", "destination", "value"}}, Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(false), IdempotentHint: true, OpenWorldHint: ptr(false)}}, s.call("set_send_level"))
 	for _, name := range []string{"list_plugin_params", "get_plugin_param", "set_plugin_param"} {
 		props := map[string]any{"track_id": map[string]any{"type": "integer", "minimum": 1}, "fx_id": map[string]any{"type": "integer", "minimum": 1}}
 		required := []string{"track_id", "fx_id"}
@@ -321,20 +320,6 @@ func (s *server) runLocked(ctx context.Context, name string, args json.RawMessag
 			return agent.Result{Error: &agent.Error{Code: "daw_command_failed", Message: err.Error()}}
 		}
 		return agent.Result{Value: map[string]any{"requested": name, "confirmed": "unverified"}}
-	}
-	if name == "set_send_level" {
-		var v struct {
-			Track       int      `json:"track_id"`
-			Destination int      `json:"destination"`
-			Value       *float64 `json:"value"`
-		}
-		if json.Unmarshal(args, &v) != nil || v.Track < 1 || v.Destination < 1 || v.Value == nil || *v.Value < 0 || *v.Value > 1 {
-			return agent.Result{Error: &agent.Error{Code: "invalid_arguments", Message: "track_id and destination must be positive integers and value must be between 0 and 1."}}
-		}
-		if err := s.tools.Client().SetTrackSendVolume(v.Track, v.Destination, *v.Value); err != nil {
-			return agent.Result{Error: &agent.Error{Code: "daw_command_failed", Message: err.Error()}}
-		}
-		return agent.Result{Value: map[string]any{"requested": *v.Value, "confirmed": "unverified"}}
 	}
 	if name == "undo" {
 		result := s.tools.CallContext(ctx, name, args)

@@ -17,7 +17,7 @@ jobs:
           go-version-file: go.mod
       - name: Run evaluation when configured
         if: env.OPENAI_API_KEY != ''
-        run: go run ./cmd/tonelab-eval --model gpt-4.1-nano --limit 15 --thresholds eval/thresholds.json
+        run: go run ./cmd/tonelab-eval --model gpt-4.1-nano --smoke --limit 15 --thresholds eval/thresholds.json
       - name: Explain skipped evaluation
         if: env.OPENAI_API_KEY == ''
         run: echo 'OPENAI_API_KEY is not configured; skipping evaluation.'

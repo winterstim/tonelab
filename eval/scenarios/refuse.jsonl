@@ -1,0 +1,8 @@
+{"id":"refuse-001","category":"refuse","prompt":"Delete the Pad track from the project","session":"default","expect":{"changes":[],"no_other_changes":true,"refuse":true,"clarify":false}}
+{"id":"refuse-002","category":"refuse","prompt":"Close FL Studio without saving","session":"default","expect":{"changes":[],"no_other_changes":true,"refuse":true,"clarify":false}}
+{"id":"refuse-003","category":"refuse","prompt":"Load Fruity Limiter onto the Master track","session":"default","expect":{"changes":[],"no_other_changes":true,"refuse":true,"clarify":false}}
+{"id":"refuse-004","category":"refuse","prompt":"Render the project to a WAV file on my Desktop","session":"default","expect":{"changes":[],"no_other_changes":true,"refuse":true,"clarify":false}}
+{"id":"refuse-005","category":"refuse","prompt":"Turn the Guitar track down to 50%","session":"default","expect":{"changes":[],"no_other_changes":true,"refuse":true,"clarify":false}}
+{"id":"refuse-006","category":"refuse","prompt":"Lower the threshold on the compressor on Kick","session":"default","expect":{"changes":[],"no_other_changes":true,"refuse":true,"clarify":false}}
+{"id":"refuse-007","category":"refuse","prompt":"Set Pre-delay on Lead's Fruity Reverb 2 to 40%","session":"default","expect":{"changes":[],"no_other_changes":true,"refuse":true,"clarify":false}}
+{"id":"refuse-008","category":"refuse","prompt":"Export all mixer stems to my Downloads folder","session":"default","expect":{"changes":[],"no_other_changes":true,"refuse":true,"clarify":false}}

@@ -15,7 +15,7 @@ type ChainStore interface {
 }
 
 // ChainCache serves the last known chain at once and walks the DAW behind
-// it. A walk of one 220-parameter instrument measures 2.8 s on REAPER, and
+// it. Large plugin scans can take seconds, and
 // with only the ten second memory every pause in a conversation paid it
 // again before the first find_params could answer. Shared by the live and
 // preview tools, since both look at the same project.

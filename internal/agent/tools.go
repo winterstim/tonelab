@@ -243,6 +243,9 @@ func (t *Tools) Definitions() []Tool {
 	if t.searcher() != nil {
 		definitions = append(definitions, t.searchDefinition(), t.fetchDefinition())
 	}
+	if _, err := daw.FindParameter(t.daw, "send"); err == nil {
+		definitions = append(definitions, sendDefinitions()...)
+	}
 	return definitions
 }
 
@@ -289,6 +292,8 @@ func (t *Tools) CallContext(ctx context.Context, name string, args json.RawMessa
 		span.End()
 	}()
 	switch name {
+	case "get_send_level", "set_send_level":
+		return t.sendLevel(ctx, name, args)
 	case "get_param":
 		return t.getParam(args)
 	case "set_param":

@@ -70,6 +70,11 @@ def handle(request):
             return {"error": "no such parameter"}
         setter(track, request.get("value"))
         return {"ok": True}
+    if op == "routeget":
+        getter = getattr(mixer, "getRouteToLevel", None)
+        if getter is None:
+            return {"error": "send read-back requires scripting API v36"}
+        return {"value": getter(track, int(request["to"]))}
     if op == "route":
         mixer.setRouteToLevel(track, int(request.get("to")), float(request.get("value")))
         return {"ok": True}

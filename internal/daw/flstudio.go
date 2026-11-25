@@ -384,8 +384,8 @@ func (f *FLStudio) Probe(timeout time.Duration) bool {
 // a few kilobytes; a wrapped plugin's four thousand take a handful.
 const flParamPage = 512
 
-// flMaxParams bounds a plugin's parameter list, as REAPER's walk is
-// bounded: a model is not helped by thousands.
+// flMaxParams bounds a plugin’s parameter list. It is
+// bounded because a model is not helped by thousands.
 const flMaxParams = 1024
 
 // FXChain lists the loaded slots of a mixer track with their named
@@ -568,4 +568,23 @@ func (f *FLStudio) Install() (string, error) {
 		return "", err
 	}
 	return path, nil
+}
+
+// ReadTrackSendVolume queries the destination-indexed mixer route directly.
+func (f *FLStudio) ReadTrackSendVolume(track, destination int, timeout time.Duration) (float64, error) {
+	if err := validateTrack(track); err != nil {
+		return 0, err
+	}
+	if destination < 1 {
+		return 0, ErrInvalidSend
+	}
+	reply, err := f.ask(timeout, map[string]any{"op": "routeget", "track": track, "to": destination})
+	if err != nil {
+		return 0, err
+	}
+	value, ok := reply["value"].(float64)
+	if !ok {
+		return 0, ErrValueUnknown
+	}
+	return value, nil
 }

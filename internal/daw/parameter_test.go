@@ -54,7 +54,7 @@ func TestParametersCannotBeMutatedByCallers(t *testing.T) {
 }
 
 // Readouts do not always space the unit off the number, measured: FL
-// writes "75Hz" and "1.5sec", REAPER "-6.0 dB". All of these are controls;
+// writes "75Hz" and "1.5sec", others "-6.0 dB". All of these are controls;
 // a word alone is a position.
 func TestKindOfTextReadsUnitsGluedToNumbers(t *testing.T) {
 	for readout, want := range map[string]string{

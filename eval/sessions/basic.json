@@ -1,1 +1,14 @@
-{"values":[{"track":1,"param":"volume","value":0.5},{"track":1,"param":"mute","value":false},{"track":2,"param":"volume","value":0.5},{"track":2,"param":"mute","value":false}]}
+{
+  "tracks": [
+    {
+      "number": 1,
+      "name": "Guitar",
+      "volume": 0.5, "pan": 0.5
+    },
+    {
+      "number": 2,
+      "name": "Vocals",
+      "volume": 0.5, "pan": 0.5
+    }
+  ]
+}

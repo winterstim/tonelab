@@ -69,7 +69,7 @@ func TestHostIsOfferedFLTools(t *testing.T) {
 	for _, tool := range listed.Tools {
 		offered[tool.Name] = tool
 	}
-	for _, name := range []string{"list_tracks", "get_param", "set_param", "list_fx", "list_plugin_params", "get_plugin_param", "set_plugin_param", "set_send_level", "play", "stop", "undo"} {
+	for _, name := range []string{"list_tracks", "get_param", "set_param", "list_fx", "list_plugin_params", "get_plugin_param", "set_plugin_param", "set_send_level", "get_send_level", "play", "stop", "undo"} {
 		if offered[name] == nil {
 			t.Errorf("missing %s", name)
 		}

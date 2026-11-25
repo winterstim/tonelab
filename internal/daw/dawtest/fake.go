@@ -354,3 +354,45 @@ func (f *Fake) ConfirmFXParam(t, x, p int, timeout time.Duration) (float64, erro
 }
 func (f *Fake) LastSeen() time.Time              { f.mu.Lock(); defer f.mu.Unlock(); return f.seen }
 func (f *Fake) Probe(timeout time.Duration) bool { return f.delay(timeout) == nil }
+
+// Snapshot returns the current mixer state keyed by track and control name.
+func (f *Fake) Snapshot() map[string]any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	values := map[string]any{}
+	for _, t := range f.session.Tracks {
+		prefix := t.Name + "/"
+		values[prefix+"volume"] = t.Volume
+		values[prefix+"pan"] = t.Pan
+		values[prefix+"mute"] = t.Mute
+		values[prefix+"solo"] = t.Solo
+		for i, dest := range f.session.Tracks {
+			values[prefix+"send:"+dest.Name] = t.Sends[strconv.Itoa(i+1)]
+		}
+		for _, p := range t.Plugins {
+			for _, v := range p.Params {
+				values[prefix+"fx:"+p.Name+":"+v.Name] = v.Value
+			}
+		}
+	}
+	return values
+}
+
+func (f *Fake) ReadTrackSendVolume(track, destination int, timeout time.Duration) (float64, error) {
+	if destination < 1 {
+		return 0, daw.ErrInvalidSend
+	}
+	if err := f.delay(timeout); err != nil {
+		return 0, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	source, err := f.track(track)
+	if err != nil {
+		return 0, err
+	}
+	if _, err = f.track(destination); err != nil {
+		return 0, err
+	}
+	return source.Sends[strconv.Itoa(destination)], nil
+}

@@ -148,7 +148,7 @@ func (s *SettingsService) Save(incoming Settings, apiKey, searchKey string) (Set
 	if key := strings.TrimSpace(searchKey); key != "" {
 		updated.Search.APIKey = key
 	}
-	// A hosted search provider cannot run without its key, so dropping
+	// Brave cannot run without its key, so dropping
 	// the key turns search off rather than saving a setting that refuses.
 	if updated.Search.APIKey == "" && updated.Search.Provider != "" && updated.Search.BaseURL == "" {
 		updated.Search.Provider = ""

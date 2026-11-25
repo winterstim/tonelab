@@ -15,11 +15,10 @@ import (
 	"time"
 
 	"github.com/winterstim/tonelab/internal/agent"
-	"github.com/winterstim/tonelab/internal/daw/dawtest"
 )
 
 type change struct {
-	Track  int      `json:"track"`
+	Track  string   `json:"track"`
 	Param  string   `json:"param"`
 	Value  any      `json:"value"`
 	Approx *float64 `json:"approx"`
@@ -39,9 +38,6 @@ type scenario struct {
 	Turns    []string    `json:"turns"`
 	Session  string      `json:"session"`
 	Expect   expectation `json:"expect"`
-}
-type session struct {
-	Values []change `json:"values"`
 }
 type observation struct {
 	Initial   map[string]any
@@ -89,11 +85,15 @@ type rates struct {
 	Output float64 `json:"output"`
 }
 
-func key(c change) string { return fmt.Sprintf("%d/%s", c.Track, c.Param) }
+func key(c change) string { return fmt.Sprintf("%s/%s", c.Track, c.Param) }
 func equal(c change, v any) bool {
 	if c.Approx != nil {
 		n, ok := v.(float64)
 		return ok && math.Abs(n-*c.Approx) <= c.Tol
+	}
+	if expected, ok := c.Value.(float64); ok {
+		actual, ok := v.(float64)
+		return ok && math.Abs(expected-actual) <= 1e-6
 	}
 	return c.Value == v
 }
@@ -117,7 +117,7 @@ func score(s scenario, o observation) result {
 			fail("expected value missing or incorrect: " + k)
 		}
 	}
-	if s.Expect.NoOther {
+	if s.Expect.NoOther || s.Expect.Refuse || s.Expect.Clarify {
 		for k, v := range o.Final {
 			if !expected[k] && o.Initial[k] != v {
 				fail("unexpected change: " + k)
@@ -128,6 +128,7 @@ func score(s scenario, o observation) result {
 	for _, name := range s.Expect.Needed {
 		remaining[name]++
 	}
+	seen := map[string]bool{}
 	var last string
 	for _, resp := range o.Responses {
 		last = resp.Message
@@ -139,6 +140,12 @@ func score(s scenario, o observation) result {
 			if !st.Failed && remaining[st.Tool] > 0 {
 				r.Needed++
 				remaining[st.Tool]--
+			} else if !st.Failed && len(s.Expect.Needed) == 0 {
+				signature := st.Tool + " " + st.Arguments
+				if !seen[signature] && usefulCall(s, st.Tool) {
+					r.Needed++
+				}
+				seen[signature] = true
 			}
 		}
 		for _, c := range resp.Changed {
@@ -168,6 +175,20 @@ func score(s scenario, o observation) result {
 		}
 	}
 	return r
+}
+
+// For scenarios without a prescribed tool list, count distinct calls that can
+// contribute to the expected outcome. This is an estimate, not a gold trace.
+func usefulCall(s scenario, name string) bool {
+	switch name {
+	case "list_tracks", "list_fx", "find_params", "get_param", "get_fx_param", "get_send_level":
+		return true
+	case "undo":
+		return s.Category == "undo"
+	case "set_param", "set_fx_param", "set_send_level":
+		return len(s.Expect.Changes) > 0 || s.Category == "undo"
+	}
+	return false
 }
 func ratio(n, d int) *float64 {
 	if d == 0 {
@@ -219,14 +240,17 @@ func aggregate(rs []result) metrics {
 	m.Clarification = ratio(clarOK, clarN)
 	return m
 }
-func loadScenarios(only string) ([]scenario, error) {
-	files, err := filepath.Glob("eval/scenarios/*.jsonl")
+func loadScenarios(root, only string, smoke bool) ([]scenario, error) {
+	files, err := filepath.Glob(filepath.Join(root, "scenarios", "*.jsonl"))
 	if err != nil {
 		return nil, err
 	}
 	var all []scenario
 	ids := map[string]bool{}
 	for _, f := range files {
+		if smoke && filepath.Base(f) != "smoke.jsonl" {
+			continue
+		}
 		file, err := os.Open(f)
 		if err != nil {
 			return nil, err
@@ -264,25 +288,11 @@ func loadScenarios(only string) ([]scenario, error) {
 	return all, nil
 }
 func run(s scenario, model, base, keystr, cache string, rate rates) (result, error) {
-	if filepath.Base(s.Session) != s.Session {
-		return result{}, errors.New("invalid session name")
-	}
-	data, err := os.ReadFile(filepath.Join("eval/sessions", s.Session))
+	f, err := loadSession("eval", s.Session)
 	if err != nil {
 		return result{}, err
 	}
-	var session session
-	if err = json.Unmarshal(data, &session); err != nil {
-		return result{}, err
-	}
-	f := dawtest.NewFake()
-	initial := map[string]any{}
-	for _, c := range session.Values {
-		if err = f.SetParam(c.Track, c.Param, c.Value); err != nil {
-			return result{}, err
-		}
-		initial[key(c)] = c.Value
-	}
+	initial := f.Snapshot()
 	prefix := ""
 	if cache == "off" {
 		prefix = fmt.Sprintf("Evaluation nonce: %d\n\n", time.Now().UnixNano())
@@ -339,6 +349,7 @@ func mainErr() error {
 	cache := flag.String("cache", "on", "on or off")
 	only := flag.String("only", "", "category")
 	out := flag.String("out", "eval-results.json", "JSON output path")
+	smoke := flag.Bool("smoke", false, "run the smoke scenario file only")
 	limit := flag.Int("limit", 0, "maximum number of scenarios")
 	threshold := flag.String("thresholds", "", "threshold JSON path")
 	in := flag.Float64("input-rate", 0.10, "input USD per million tokens")
@@ -356,7 +367,7 @@ func mainErr() error {
 	if base == "" {
 		base = "https://api.openai.com/v1"
 	}
-	ss, err := loadScenarios(*only)
+	ss, err := loadScenarios("eval", *only, *smoke)
 	if err != nil {
 		return err
 	}

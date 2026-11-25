@@ -1,0 +1,35 @@
+name: Bug report
+description: Report a bug in Tonelab for FL Studio on macOS
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: input
+    id: environment
+    attributes:
+      label: macOS & FL Studio version
+      placeholder: e.g. macOS 15.3, FL Studio 2024
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: Describe the issue and include any relevant logs or error messages.
+    validations:
+      required: true
+  - type: textarea
+    id: expected-behavior
+    attributes:
+      label: Expected behavior
+      description: Describe what you expected Tonelab or FL Studio to do.
+    validations:
+      required: true
+  - type: textarea
+    id: steps-to-reproduce
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true

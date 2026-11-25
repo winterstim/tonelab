@@ -1,0 +1,34 @@
+{
+  "name": "sparse",
+  "description": "Minimal 3-track FL Studio evaluation session testing long track names and names containing emoji and special characters.",
+  "pan_scale": "fl_native (-1.0 to 1.0, where 0 is center; maps to 0.5 in normalized 0.0-1.0 client coordinates)",
+  "tracks": [
+    {
+      "number": 1,
+      "name": "Master",
+      "volume": 0.8,
+      "pan": 0,
+      "mute": false,
+      "solo": false,
+      "plugins": []
+    },
+    {
+      "number": 2,
+      "name": "Analog Pad Layer Main Chorus Wide Stereo FX Bus Return 01",
+      "volume": 0.72,
+      "pan": 0,
+      "mute": false,
+      "solo": false,
+      "plugins": []
+    },
+    {
+      "number": 3,
+      "name": "🎸 Lead / Synth (v2)!",
+      "volume": 0.76,
+      "pan": 0,
+      "mute": false,
+      "solo": false,
+      "plugins": []
+    }
+  ]
+}

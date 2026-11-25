@@ -2,21 +2,29 @@
 
 ## Setup
 
-Go 1.25+, Node 22+ and the [Wails v3 CLI](https://v3.wails.io/getting-started/installation/). `wails3 dev` runs the app with hot reload; the config file is created on first launch at the path printed in the log. Build and test commands are listed in the README.
+Requires macOS, FL Studio, Go 1.26+, Node 22+, and the [Wails v3 CLI](https://v3.wails.io/getting-started/installation/). `wails3 dev` runs the desktop app with hot reload; the config file is created on first launch at `~/Library/Application Support/tonelab/config.json`.
 
 ## Tests
 
-`go test ./...` needs nothing installed. `task ci` is the full bar for a merge: vet, the race suite, the frontend typecheck, a macOS package, a Windows cross-build and the Linux build in Docker. It runs on your machine; the hosted workflow is started by hand only, so nothing is spent on every push. The tagged suites (`reaper`, `ableton`, `llm`) run against a real DAW or model and are expected for any change that touches one. They bind the DAW's single feedback port, so run them with `-p 1`.
+`go test ./...` runs the full unit and contract suite with nothing external installed.
+
+To run live tests against a running FL Studio instance on macOS:
+
+```bash
+go test -tags flstudio -count=1 -p 1 ./internal/daw
+```
+
+Use `-p 1` because FL Studio's MIDI controller script uses a single `Tonelab` virtual CoreMIDI port.
 
 ## Rules the code is held to
 
-- Nothing above `internal/daw` names a DAW. Backends describe themselves through `Parameters()` and `FXChain()`.
-- Code grows with the number of DAWs, never with the number of plugins or parameters. No plugin name appears in the source.
-- A fake of an external system is held to the same contract as the real one (`dawtest.AssertClientContract`) and is asynchronous where the real one is.
-- Outgoing OSC goes through the backend's allowlist. Adding an address means adding a pattern and a test.
-- API keys never reach the frontend.
-- Comments say why, not what. Short, English.
+- Nothing above `internal/daw` embeds DAW-specific protocol details. Backends describe themselves through `Parameters()` and `FXChain()`.
+- Code grows with the number of DAWs, never with the number of plugins or parameters. No plugin name appears in the Go source.
+- Fakes of external systems are held to the same contract as the real backend (`dawtest.AssertClientContract`) and model asynchronous behaviour where the real system is asynchronous.
+- Outgoing FL Studio commands go through the closed allowlist in `internal/daw/flstudio/device_Tonelab.py` and `internal/daw/flstudio.go`.
+- API keys never reach the frontend or logs.
+- Comments explain why, not what. Short, plain English.
 
 ## Pull requests
 
-Branch from `main`, one topic per branch, small commits that each build. `task ci` must be green before the branch is merged into `main` with `--no-ff`, so the history keeps the branch. Pull requests are welcome from outside; the template says what to include.
+Branch from `main`, one topic per branch, small commits that each build. Ensure `go vet ./...` and `go test ./...` pass before opening a PR; the pull request template lists what to include.

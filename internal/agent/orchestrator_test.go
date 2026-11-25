@@ -247,7 +247,7 @@ func TestUnfixableRejectionsAreNotRetried(t *testing.T) {
 }
 
 // A free tier's quota refills in seconds, and the endpoint says how long.
-// Waiting is what makes a hosted endpoint behave like a local runtime from
+// Waiting is what makes a remote endpoint behave like a local runtime from
 // the user's side, which is the whole claim of one pluggable endpoint.
 func TestRateLimitedRequestWaitsAndRetries(t *testing.T) {
 	backend := newFakeDAW()

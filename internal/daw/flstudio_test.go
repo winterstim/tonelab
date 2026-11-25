@@ -18,6 +18,7 @@ import (
 // a read straight after the set can still show the old value), and
 // answers volume at once. Effects sit in numbered slots with gaps.
 type fakeFL struct {
+	routes map[[2]int]float64
 	mu     sync.Mutex
 	in     chan []byte
 	tracks []string
@@ -201,8 +202,18 @@ func (f *fakeFL) handle(r map[string]any) map[string]any {
 			return map[string]any{"error": "no such parameter"}
 		}
 		return map[string]any{"ok": true}
+	case "routeget":
+		to := int(r["to"].(float64))
+		return map[string]any{"value": f.routes[[2]int{track, to}]}
 	case "route":
-		f.undo = append(f.undo, func() {})
+		to := int(r["to"].(float64))
+		key := [2]int{track, to}
+		if f.routes == nil {
+			f.routes = make(map[[2]int]float64)
+		}
+		before := f.routes[key]
+		f.undo = append(f.undo, func() { f.routes[key] = before })
+		f.routes[key] = r["value"].(float64)
 		return map[string]any{"ok": true}
 	case "fx":
 		var chain []map[string]any
@@ -408,5 +419,16 @@ func TestFLStudioSpeaksASCIIOnly(t *testing.T) {
 	}
 	if !strings.Contains(string(daw.MustASCII(t, map[string]any{"name": "Größe"})), "\\u00f6") {
 		t.Fatal("runes above 127 must be escaped")
+	}
+}
+
+func TestFLSendLevelReadBack(t *testing.T) {
+	fl, _ := newFL(t)
+	if err := fl.SetTrackSendVolume(1, 2, .35); err != nil {
+		t.Fatal(err)
+	}
+	got, err := fl.ReadTrackSendVolume(1, 2, time.Second)
+	if err != nil || got != .35 {
+		t.Fatalf("route level = %v, %v", got, err)
 	}
 }
