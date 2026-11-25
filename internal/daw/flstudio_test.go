@@ -33,6 +33,7 @@ type fakeFL struct {
 	tick       time.Duration
 	closed     bool
 	pending    []func()
+	undo       []func()
 }
 
 type fakeFLGenerator struct {
@@ -156,7 +157,13 @@ func (f *fakeFL) handle(r map[string]any) map[string]any {
 			list = append(list, map[string]any{"n": i, "name": f.tracks[i]})
 		}
 		return map[string]any{"tracks": list}
-	case "undo", "play", "stop":
+	case "undo":
+		if len(f.undo) > 0 {
+			f.undo[len(f.undo)-1]()
+			f.undo = f.undo[:len(f.undo)-1]
+		}
+		return map[string]any{"ok": true}
+	case "play", "stop":
 		return map[string]any{"ok": true}
 	}
 	track := num("track")
@@ -181,6 +188,8 @@ func (f *fakeFL) handle(r map[string]any) map[string]any {
 		on, _ := r["value"].(bool)
 		switch r["name"] {
 		case "volume":
+			old := f.volume[track]
+			f.undo = append(f.undo, func() { f.volume[track] = old })
 			f.volume[track] = v
 		case "pan":
 			f.pan[track] = v
@@ -193,6 +202,7 @@ func (f *fakeFL) handle(r map[string]any) map[string]any {
 		}
 		return map[string]any{"ok": true}
 	case "route":
+		f.undo = append(f.undo, func() {})
 		return map[string]any{"ok": true}
 	case "fx":
 		var chain []map[string]any
@@ -235,6 +245,8 @@ func (f *fakeFL) handle(r map[string]any) map[string]any {
 		return map[string]any{"value": p.values[param], "str": p.strs[param]}
 	case "fxset":
 		v, _ := r["value"].(float64)
+		old := p.values[param]
+		f.undo = append(f.undo, func() { p.values[param] = old })
 		p.values[param] = v
 		return map[string]any{"ok": true}
 	}
@@ -259,6 +271,7 @@ func newFL(t *testing.T) (*daw.FLStudio, *fakeFL) {
 func TestFLStudioMeetsTheClientContract(t *testing.T) {
 	fl, _ := newFL(t)
 	dawtest.AssertClientContract(t, fl)
+	dawtest.AssertStateContract(t, fl)
 }
 
 func TestFLStudioTracksSkipTheMaster(t *testing.T) {

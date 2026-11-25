@@ -26,6 +26,7 @@ import (
 )
 
 func main() {
+	demo := flag.Bool("demo", false, "use a simulated DAW session")
 	dawName := flag.String("daw", "", "use this DAW backend for this run instead of the configured one")
 	preview := flag.Bool("preview", false, "show the plan instead of applying a one-shot command")
 	asJSON := flag.Bool("json", false, "print the one-shot result as JSON")
@@ -39,6 +40,9 @@ func main() {
 		log.SetOutput(io.Discard)
 	}
 
+	if *demo {
+		*dawName = "demo"
+	}
 	configPath, err := config.Path()
 	if err != nil {
 		fail(err)
@@ -50,6 +54,12 @@ func main() {
 		return
 	}
 	settings, err := config.Load(configPath)
+	if *demo {
+		var first *config.FirstRunError
+		if errors.As(err, &first) {
+			settings, _, err = config.LoadOrTemplate(configPath)
+		}
+	}
 	if err != nil {
 		fail(err)
 	}
@@ -69,7 +79,12 @@ func main() {
 	// An MCP server a host started may hold the DAW; it lets go for a
 	// person at the terminal.
 	dir := filepath.Dir(configPath)
-	if err := mcplocal.Release(context.Background(), dir); err != nil {
+	if err := func() error {
+		if *demo {
+			return nil
+		}
+		return mcplocal.Release(context.Background(), dir)
+	}(); err != nil {
 		fail(err)
 	}
 	runtime, err := app.Assemble(settings, configPath)
@@ -84,8 +99,10 @@ func main() {
 			fail(errors.New("interactive mode needs a terminal; pass the command as arguments"))
 		}
 		// A session kept open serves MCP hosts too, as the window does.
-		if stop, err := mcplocal.Hold(runtime.MCPServer(), dir, nil); err == nil {
-			defer stop()
+		if !*demo {
+			if stop, err := mcplocal.Hold(runtime.MCPServer(), dir, nil); err == nil {
+				defer stop()
+			}
 		}
 		program := tea.NewProgram(newModel(runtime, settings, configPath))
 		if _, err := program.Run(); err != nil {
@@ -152,6 +169,7 @@ func usage() {
   tonelab-cli mcp                     serve the DAW tools to Claude, Codex or another MCP host
   tonelab-cli mcp install [host...]   add Tonelab to the hosts on this machine; remove takes it out
 
+  --demo         use a simulated DAW session
   --daw <name>   use another DAW backend for this run
   --json         machine-readable output for one-shot commands
   --quiet        hide the backend log

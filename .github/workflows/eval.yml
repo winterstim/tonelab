@@ -1,0 +1,32 @@
+name: Agent evaluation
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  eval-smoke:
+    name: Agent evaluation smoke
+    runs-on: macos-latest
+    env:
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Run evaluation when configured
+        if: env.OPENAI_API_KEY != ''
+        run: go run ./cmd/tonelab-eval --model gpt-4.1-nano --limit 15 --thresholds eval/thresholds.json
+      - name: Explain skipped evaluation
+        if: env.OPENAI_API_KEY == ''
+        run: echo 'OPENAI_API_KEY is not configured; skipping evaluation.'
+      - uses: actions/upload-artifact@v4
+        if: always() && env.OPENAI_API_KEY != ''
+        with:
+          name: eval-results
+          path: |
+            eval-results.json
+            eval-results.md
+          if-no-files-found: ignore
+

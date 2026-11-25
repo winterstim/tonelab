@@ -19,10 +19,14 @@ import (
 )
 
 func main() {
+	demo := flag.Bool("demo", false, "use a simulated DAW session")
 	dawName := flag.String("daw", "", "use this DAW backend for this run instead of the configured one")
 	flag.Usage = usage
 	flag.Parse()
 
+	if *demo {
+		*dawName = "demo"
+	}
 	configPath, err := config.Path()
 	if err != nil {
 		fail(err)
@@ -91,6 +95,7 @@ func usage() {
   tonelab-mcp version
 
   Hosts: %s. With none named, every one found is set up.
+  --demo         use a simulated DAW session
   --daw <name>   use another DAW backend for this run
 
 Settings come from the same file the desktop app uses; TONELAB_CONFIG points

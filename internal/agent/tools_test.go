@@ -38,6 +38,7 @@ type setCall struct {
 
 func newFakeDAW() *fakeDAW {
 	return &fakeDAW{
+		Client: dawtest.NewFake(),
 		params: []daw.Parameter{
 			{Name: "volume", Kind: daw.Numeric, Readable: true},
 			{Name: "mute", Kind: daw.Toggle, Readable: true},

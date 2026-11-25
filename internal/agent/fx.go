@@ -1,8 +1,10 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"go.opentelemetry.io/otel"
 	"sort"
 	"strings"
 	"time"
@@ -347,7 +349,7 @@ func (t *Tools) getFXParam(args json.RawMessage) Result {
 	return Result{Value: ReadFX{track, fx.Number, fx.Name, param.Number, param.Name, value}}
 }
 
-func (t *Tools) setFXParam(args json.RawMessage) Result {
+func (t *Tools) setFXParam(ctx context.Context, args json.RawMessage) Result {
 	track, fx, param, decoded, refused := t.locate(args)
 	if refused != nil {
 		return *refused
@@ -366,7 +368,9 @@ func (t *Tools) setFXParam(args json.RawMessage) Result {
 		return t.domainFailureFor(param.Name, err)
 	}
 	applied := AppliedFX{Track: track, FX: fx.Number, FXName: fx.Name, Param: param.Number, Name: param.Name, Requested: value}
+	_, span := otel.Tracer("tonelab/agent").Start(ctx, "readback.confirm")
 	confirmed, err := source.ConfirmFXParam(track, fx.Number, param.Number, confirmTimeout)
+	span.End()
 	if err != nil {
 		applied.Note = "The DAW did not report this parameter back, so the change is unverified."
 		return Result{Value: applied}

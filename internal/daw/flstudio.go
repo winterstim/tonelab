@@ -452,7 +452,7 @@ func (f *FLStudio) namedParams(at flSlot, count int, timeout time.Duration) ([]F
 			if strings.HasPrefix(name, "MIDI CC #") || strings.HasPrefix(name, "MIDI Channel ") {
 				return params, nil
 			}
-			kind := kindOfText(readout)
+			kind := KindOfText(readout)
 			steps := 0
 			if kind == "switch" {
 				steps = 2

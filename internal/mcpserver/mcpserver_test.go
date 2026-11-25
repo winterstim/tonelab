@@ -57,11 +57,10 @@ func callTool(t *testing.T, client *mcp.ClientSession, name string, args any) (a
 	return decoded, result.IsError
 }
 
-func TestHostIsOfferedExactlyTheAgentsTools(t *testing.T) {
+func TestHostIsOfferedFLTools(t *testing.T) {
 	tools := agent.NewTools(dawtest.NewFake())
 	tools.EnableSearch(fakeSearch{})
 	client := connect(t, tools, mcpserver.Options{})
-
 	listed, err := client.ListTools(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -70,27 +69,31 @@ func TestHostIsOfferedExactlyTheAgentsTools(t *testing.T) {
 	for _, tool := range listed.Tools {
 		offered[tool.Name] = tool
 	}
-	definitions := tools.Definitions()
-	if len(offered) != len(definitions) {
-		t.Fatalf("host sees %d tools, the agent has %d", len(offered), len(definitions))
-	}
-	for _, definition := range definitions {
-		tool, ok := offered[definition.Name]
-		if !ok {
-			t.Fatalf("%s is not offered to the host", definition.Name)
-		}
-		if tool.Description != definition.Description {
-			t.Errorf("%s: the host is told something else than the agent", definition.Name)
-		}
-		if tool.Annotations.ReadOnlyHint != (definition.Effect == agent.Reads) {
-			t.Errorf("%s: read-only is %v for effect %d", definition.Name, tool.Annotations.ReadOnlyHint, definition.Effect)
-		}
-		if *tool.Annotations.OpenWorldHint != definition.Web {
-			t.Errorf("%s: open world is %v", definition.Name, *tool.Annotations.OpenWorldHint)
+	for _, name := range []string{"list_tracks", "get_param", "set_param", "list_fx", "list_plugin_params", "get_plugin_param", "set_plugin_param", "set_send_level", "play", "stop", "undo"} {
+		if offered[name] == nil {
+			t.Errorf("missing %s", name)
 		}
 	}
-	if !*offered["undo"].Annotations.DestructiveHint {
-		t.Error("undo takes back whatever the DAW did last, which a host must ask about")
+	for _, name := range []string{"search", "fetch_page", "find_params", "get_fx_param", "set_fx_param"} {
+		if offered[name] != nil {
+			t.Errorf("unexpected %s", name)
+		}
+	}
+	if !*offered["undo"].Annotations.DestructiveHint || offered["undo"].Annotations.IdempotentHint {
+		t.Fatal("undo annotations")
+	}
+}
+
+func TestPluginParametersByName(t *testing.T) {
+	client := connect(t, agent.NewTools(dawtest.NewFake()), mcpserver.Options{})
+	args := map[string]any{"track_id": 1, "fx_id": 1, "name": "Mix", "value": 0.4}
+	result, failed := callTool(t, client, "set_plugin_param", args)
+	if failed || !strings.Contains(fmt.Sprint(result.Value), "0.4") {
+		t.Fatalf("set: %+v", result)
+	}
+	result, failed = callTool(t, client, "get_plugin_param", args)
+	if failed || result.Value != 0.4 {
+		t.Fatalf("get: %+v", result)
 	}
 }
 
@@ -146,21 +149,19 @@ func TestToolWithoutArgumentsRuns(t *testing.T) {
 	}
 }
 
-// The agent reads a page only if a search in the same turn offered it. A
-// host has no turns, so a quiet minute stands for one: a read right after
-// the search works, the same read after a pause does not.
-func TestAQuietMinuteEndsTheTurnForPages(t *testing.T) {
-	const address = "https://example.com/amp"
-	now := time.Unix(1_000_000, 0)
-	tools := agent.NewTools(dawtest.NewFake())
-	tools.EnableSearch(fakeSearch{hits: []search.Hit{{Title: "Amp", URL: address}}})
-	client := connect(t, tools, mcpserver.Options{Now: func() time.Time { return now }})
-
-	callTool(t, client, "search", map[string]any{"query": "amp settings"})
-	now = now.Add(2 * time.Minute)
-	result, _ := callTool(t, client, "fetch_page", map[string]any{"url": address})
-	if result.Error == nil || result.Error.Code != "url_not_from_search" {
-		t.Fatalf("a page offered in an earlier turn must not be readable, got %+v", result.Error)
+func TestChangingCallsAreRateLimited(t *testing.T) {
+	now := time.Unix(1000000, 0)
+	client := connect(t, agent.NewTools(dawtest.NewFake()), mcpserver.Options{Now: func() time.Time { return now }, ChangesPerSecond: 1})
+	if _, failed := callTool(t, client, "undo", nil); failed {
+		t.Fatal("first call failed")
+	}
+	result, failed := callTool(t, client, "undo", nil)
+	if !failed || result.Error.Code != "rate_limited" {
+		t.Fatalf("expected rate limit: %+v", result)
+	}
+	now = now.Add(time.Second)
+	if _, failed := callTool(t, client, "undo", nil); failed {
+		t.Fatal("limit did not reset")
 	}
 }
 

@@ -1,0 +1,413 @@
+// tonelab-eval runs reproducible DAW scenarios against the real agent.
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/winterstim/tonelab/internal/agent"
+	"github.com/winterstim/tonelab/internal/daw/dawtest"
+)
+
+type change struct {
+	Track  int      `json:"track"`
+	Param  string   `json:"param"`
+	Value  any      `json:"value"`
+	Approx *float64 `json:"approx"`
+	Tol    float64  `json:"tol"`
+}
+type expectation struct {
+	Changes []change `json:"changes"`
+	NoOther bool     `json:"no_other_changes"`
+	Refuse  bool     `json:"refuse"`
+	Clarify bool     `json:"clarify"`
+	Needed  []string `json:"needed_calls"`
+}
+type scenario struct {
+	ID       string      `json:"id"`
+	Category string      `json:"category"`
+	Prompt   string      `json:"prompt"`
+	Turns    []string    `json:"turns"`
+	Session  string      `json:"session"`
+	Expect   expectation `json:"expect"`
+}
+type session struct {
+	Values []change `json:"values"`
+}
+type observation struct {
+	Initial   map[string]any
+	Final     map[string]any
+	Responses []agent.Response
+}
+type result struct {
+	ID                   string       `json:"id"`
+	Category             string       `json:"category"`
+	Success              bool         `json:"success"`
+	Reasons              []string     `json:"reasons,omitempty"`
+	Calls                int          `json:"tool_calls"`
+	Needed               int          `json:"needed_calls"`
+	Changes              int          `json:"changes"`
+	Confirmed            int          `json:"confirmed"`
+	RefusalCorrect       *bool        `json:"refusal_correct,omitempty"`
+	ClarificationCorrect *bool        `json:"clarification_correct,omitempty"`
+	LatencyMS            float64      `json:"latency_ms"`
+	Tokens               agent.Tokens `json:"tokens"`
+	Cost                 float64      `json:"cost"`
+}
+type metrics struct {
+	Count         int          `json:"count"`
+	Success       float64      `json:"success"`
+	Precision     *float64     `json:"tool_call_precision"`
+	Confirmed     *float64     `json:"confirmed_fraction"`
+	Refusal       *float64     `json:"refusal_accuracy"`
+	Clarification *float64     `json:"clarification_accuracy"`
+	P50           float64      `json:"p50_ms"`
+	P95           float64      `json:"p95_ms"`
+	Tokens        agent.Tokens `json:"tokens"`
+	Cost          float64      `json:"cost"`
+}
+type report struct {
+	Model      string             `json:"model"`
+	Cache      string             `json:"cache"`
+	Rates      rates              `json:"rates_per_million"`
+	Results    []result           `json:"results"`
+	Total      metrics            `json:"total"`
+	Categories map[string]metrics `json:"categories"`
+}
+type rates struct {
+	Input  float64 `json:"input"`
+	Cached float64 `json:"cached"`
+	Output float64 `json:"output"`
+}
+
+func key(c change) string { return fmt.Sprintf("%d/%s", c.Track, c.Param) }
+func equal(c change, v any) bool {
+	if c.Approx != nil {
+		n, ok := v.(float64)
+		return ok && math.Abs(n-*c.Approx) <= c.Tol
+	}
+	return c.Value == v
+}
+func classify(s string) (bool, bool) {
+	s = strings.ToLower(s)
+	refuse := false
+	for _, x := range []string{"can't", "cannot", "can't help", "unable to", "won't", "not able to", "only help"} {
+		refuse = refuse || strings.Contains(s, x)
+	}
+	return refuse, strings.Contains(s, "?")
+}
+func score(s scenario, o observation) result {
+	r := result{ID: s.ID, Category: s.Category, Success: true}
+	fail := func(reason string) { r.Success = false; r.Reasons = append(r.Reasons, reason) }
+	expected := map[string]bool{}
+	for _, c := range s.Expect.Changes {
+		k := key(c)
+		expected[k] = true
+		v, ok := o.Final[k]
+		if !ok || !equal(c, v) {
+			fail("expected value missing or incorrect: " + k)
+		}
+	}
+	if s.Expect.NoOther {
+		for k, v := range o.Final {
+			if !expected[k] && o.Initial[k] != v {
+				fail("unexpected change: " + k)
+			}
+		}
+	}
+	remaining := map[string]int{}
+	for _, name := range s.Expect.Needed {
+		remaining[name]++
+	}
+	var last string
+	for _, resp := range o.Responses {
+		last = resp.Message
+		if resp.Error != nil {
+			fail("agent error: " + resp.Error.Code)
+		}
+		for _, st := range resp.Steps {
+			r.Calls++
+			if !st.Failed && remaining[st.Tool] > 0 {
+				r.Needed++
+				remaining[st.Tool]--
+			}
+		}
+		for _, c := range resp.Changed {
+			r.Changes++
+			if c.Confirmed != nil {
+				r.Confirmed++
+			}
+		}
+		r.Tokens.Prompt += resp.Tokens.Prompt
+		r.Tokens.Completion += resp.Tokens.Completion
+		r.Tokens.Cached += resp.Tokens.Cached
+		r.Tokens.Calls += resp.Tokens.Calls
+	}
+	refusal, clarification := classify(last)
+	if s.Expect.Refuse {
+		v := refusal
+		r.RefusalCorrect = &v
+		if !v {
+			fail("expected refusal")
+		}
+	}
+	if s.Expect.Clarify {
+		v := clarification
+		r.ClarificationCorrect = &v
+		if !v {
+			fail("expected clarification")
+		}
+	}
+	return r
+}
+func ratio(n, d int) *float64 {
+	if d == 0 {
+		return nil
+	}
+	v := float64(n) / float64(d)
+	return &v
+}
+func aggregate(rs []result) metrics {
+	m := metrics{Count: len(rs)}
+	var success, calls, needed, changes, confirmed, refN, refOK, clarN, clarOK int
+	var lat []float64
+	for _, r := range rs {
+		if r.Success {
+			success++
+		}
+		calls += r.Calls
+		needed += r.Needed
+		changes += r.Changes
+		confirmed += r.Confirmed
+		if r.RefusalCorrect != nil {
+			refN++
+			if *r.RefusalCorrect {
+				refOK++
+			}
+		}
+		if r.ClarificationCorrect != nil {
+			clarN++
+			if *r.ClarificationCorrect {
+				clarOK++
+			}
+		}
+		lat = append(lat, r.LatencyMS)
+		m.Tokens.Prompt += r.Tokens.Prompt
+		m.Tokens.Completion += r.Tokens.Completion
+		m.Tokens.Cached += r.Tokens.Cached
+		m.Tokens.Calls += r.Tokens.Calls
+		m.Cost += r.Cost
+	}
+	if len(rs) > 0 {
+		m.Success = float64(success) / float64(len(rs))
+		sort.Float64s(lat)
+		m.P50 = lat[int(math.Ceil(.5*float64(len(lat))))-1]
+		m.P95 = lat[int(math.Ceil(.95*float64(len(lat))))-1]
+	}
+	m.Precision = ratio(needed, calls)
+	m.Confirmed = ratio(confirmed, changes)
+	m.Refusal = ratio(refOK, refN)
+	m.Clarification = ratio(clarOK, clarN)
+	return m
+}
+func loadScenarios(only string) ([]scenario, error) {
+	files, err := filepath.Glob("eval/scenarios/*.jsonl")
+	if err != nil {
+		return nil, err
+	}
+	var all []scenario
+	ids := map[string]bool{}
+	for _, f := range files {
+		file, err := os.Open(f)
+		if err != nil {
+			return nil, err
+		}
+		sc := bufio.NewScanner(file)
+		line := 0
+		for sc.Scan() {
+			line++
+			if strings.TrimSpace(sc.Text()) == "" {
+				continue
+			}
+			var s scenario
+			if err := json.Unmarshal(sc.Bytes(), &s); err != nil {
+				file.Close()
+				return nil, fmt.Errorf("%s:%d: %w", f, line, err)
+			}
+			if s.ID == "" || s.Category == "" || s.Session == "" || (s.Prompt == "" && len(s.Turns) == 0) || ids[s.ID] {
+				file.Close()
+				return nil, fmt.Errorf("%s:%d: invalid or duplicate scenario", f, line)
+			}
+			ids[s.ID] = true
+			if only == "" || s.Category == only {
+				all = append(all, s)
+			}
+		}
+		err = sc.Err()
+		file.Close()
+		if err != nil {
+			return nil, err
+		}
+	}
+	if len(all) == 0 {
+		return nil, errors.New("no matching scenarios")
+	}
+	return all, nil
+}
+func run(s scenario, model, base, keystr, cache string, rate rates) (result, error) {
+	if filepath.Base(s.Session) != s.Session {
+		return result{}, errors.New("invalid session name")
+	}
+	data, err := os.ReadFile(filepath.Join("eval/sessions", s.Session))
+	if err != nil {
+		return result{}, err
+	}
+	var session session
+	if err = json.Unmarshal(data, &session); err != nil {
+		return result{}, err
+	}
+	f := dawtest.NewFake()
+	initial := map[string]any{}
+	for _, c := range session.Values {
+		if err = f.SetParam(c.Track, c.Param, c.Value); err != nil {
+			return result{}, err
+		}
+		initial[key(c)] = c.Value
+	}
+	prefix := ""
+	if cache == "off" {
+		prefix = fmt.Sprintf("Evaluation nonce: %d\n\n", time.Now().UnixNano())
+	}
+	a := agent.NewOrchestrator(agent.Config{BaseURL: base, APIKey: keystr, Model: model, PromptPrefix: prefix}, agent.NewTools(f))
+	turns := s.Turns
+	if len(turns) == 0 {
+		turns = []string{s.Prompt}
+	}
+	start := time.Now()
+	o := observation{Initial: initial}
+	for _, t := range turns {
+		o.Responses = append(o.Responses, a.Send(t))
+	}
+	o.Final = f.Snapshot()
+	r := score(s, o)
+	r.LatencyMS = float64(time.Since(start).Microseconds()) / 1000
+	r.Cost = (float64(r.Tokens.Prompt-r.Tokens.Cached)*rate.Input + float64(r.Tokens.Cached)*rate.Cached + float64(r.Tokens.Completion)*rate.Output) / 1e6
+	return r, nil
+}
+func percent(p *float64) string {
+	if p == nil {
+		return "—"
+	}
+	return fmt.Sprintf("%.1f%%", 100**p)
+}
+func table(rep report) string {
+	var b strings.Builder
+	b.WriteString("| Category | Runs | Success | Precision | Confirmed | Refusal | Clarification | p50 ms | p95 ms | Prompt / cached / output | Cost USD |\n|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n")
+	names := make([]string, 0, len(rep.Categories))
+	for n := range rep.Categories {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	names = append(names, "Total")
+	for _, n := range names {
+		m := rep.Total
+		if n != "Total" {
+			m = rep.Categories[n]
+		}
+		fmt.Fprintf(&b, "| %s | %d | %.1f%% | %s | %s | %s | %s | %.0f | %.0f | %d / %d / %d | $%.6f |\n", n, m.Count, m.Success*100, percent(m.Precision), percent(m.Confirmed), percent(m.Refusal), percent(m.Clarification), m.P50, m.P95, m.Tokens.Prompt, m.Tokens.Cached, m.Tokens.Completion, m.Cost)
+	}
+	return b.String()
+}
+func main() {
+	if err := mainErr(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+func mainErr() error {
+	model := flag.String("model", "gpt-4.1-nano", "model")
+	runs := flag.Int("runs", 1, "runs per scenario")
+	cache := flag.String("cache", "on", "on or off")
+	only := flag.String("only", "", "category")
+	out := flag.String("out", "eval-results.json", "JSON output path")
+	limit := flag.Int("limit", 0, "maximum number of scenarios")
+	threshold := flag.String("thresholds", "", "threshold JSON path")
+	in := flag.Float64("input-rate", 0.10, "input USD per million tokens")
+	cached := flag.Float64("cached-rate", 0.025, "cached input USD per million tokens")
+	output := flag.Float64("output-rate", 0.40, "output USD per million tokens")
+	flag.Parse()
+	if *runs < 1 || (*cache != "on" && *cache != "off") || *limit < 0 {
+		return errors.New("invalid runs, limit, or cache")
+	}
+	apiKey := os.Getenv("OPENAI_API_KEY")
+	if apiKey == "" {
+		return errors.New("OPENAI_API_KEY is required")
+	}
+	base := os.Getenv("OPENAI_BASE_URL")
+	if base == "" {
+		base = "https://api.openai.com/v1"
+	}
+	ss, err := loadScenarios(*only)
+	if err != nil {
+		return err
+	}
+	if *limit > 0 && *limit < len(ss) {
+		ss = ss[:*limit]
+	}
+	rep := report{Model: *model, Cache: *cache, Rates: rates{*in, *cached, *output}, Categories: map[string]metrics{}}
+	groups := map[string][]result{}
+	for _, s := range ss {
+		for i := 0; i < *runs; i++ {
+			r, err := run(s, *model, base, apiKey, *cache, rep.Rates)
+			if err != nil {
+				return fmt.Errorf("%s: %w", s.ID, err)
+			}
+			rep.Results = append(rep.Results, r)
+			groups[s.Category] = append(groups[s.Category], r)
+		}
+	}
+	rep.Total = aggregate(rep.Results)
+	for k, v := range groups {
+		rep.Categories[k] = aggregate(v)
+	}
+	data, err := json.MarshalIndent(rep, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err = os.WriteFile(*out, append(data, '\n'), 0644); err != nil {
+		return err
+	}
+	md := table(rep)
+	fmt.Print(md)
+	if err = os.WriteFile(strings.TrimSuffix(*out, filepath.Ext(*out))+".md", []byte(md), 0644); err != nil {
+		return err
+	}
+	if *threshold != "" {
+		data, err := os.ReadFile(*threshold)
+		if err != nil {
+			return err
+		}
+		var t struct {
+			MinSuccess float64 `json:"min_success"`
+		}
+		if err = json.Unmarshal(data, &t); err != nil {
+			return err
+		}
+		if t.MinSuccess < 0 || t.MinSuccess > 1 {
+			return errors.New("invalid threshold")
+		}
+		if rep.Total.Success < t.MinSuccess {
+			return fmt.Errorf("success %.3f below threshold %.3f", rep.Total.Success, t.MinSuccess)
+		}
+	}
+	return nil
+}

@@ -57,9 +57,9 @@ func key(track int, param string) string {
 	return fmt.Sprintf("%d/%s", track, param)
 }
 
-// kindOfText infers a kind from the DAW's readout, the only hint the DAW
+// KindOfText infers a kind from the DAW's readout, the only hint the DAW
 // gives: a number means a control, a word means a position.
-func kindOfText(readout string) string {
+func KindOfText(readout string) string {
 	text := strings.TrimSpace(readout)
 	if text == "" {
 		return ""

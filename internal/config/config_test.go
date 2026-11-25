@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -166,7 +167,7 @@ func TestSavedSettingsLoadBack(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load returned an error: %v", err)
 	}
-	if loaded != want {
+	if !reflect.DeepEqual(loaded, want) {
 		t.Fatalf("expected %+v, got %+v", want, loaded)
 	}
 }

@@ -167,7 +167,7 @@ func (s *SettingsService) Save(incoming Settings, apiKey, searchKey string) (Set
 	// The endpoint applies immediately, because a user correcting a key
 	// should find out at once whether that was the problem.
 	if s.agent != nil {
-		llm := agent.Config{BaseURL: updated.LLM.BaseURL, APIKey: updated.LLM.APIKey, Model: updated.LLM.Model}
+		llm := agent.Config{BaseURL: updated.LLM.BaseURL, APIKey: updated.LLM.APIKey, Model: updated.LLM.Model, Prices: updated.Prices}
 		s.agent.Reconfigure(llm)
 		s.previews.Reconfigure(llm)
 	}

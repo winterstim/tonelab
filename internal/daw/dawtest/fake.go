@@ -1,135 +1,356 @@
 package dawtest
 
 import (
+	_ "embed"
+	"encoding/json"
 	"fmt"
+	"math"
+	"os"
+	"strconv"
 	"sync"
 	"time"
 
 	"github.com/winterstim/tonelab/internal/daw"
 )
 
-// Fake is a DAW for tests above this layer: two tracks, a volume and a mute,
-// one reverb on track 1, and undo. It refuses what a real backend refuses
-// and is held to the same contract, so a test cannot pass on a DAW kinder
-// than the real one. Safe for concurrent use, as a DAW behind a server is.
+type Session struct {
+	Tracks []Track `json:"tracks"`
+}
+type Track struct {
+	Name    string             `json:"name"`
+	Volume  float64            `json:"volume"`
+	Pan     float64            `json:"pan"`
+	Mute    bool               `json:"mute"`
+	Solo    bool               `json:"solo"`
+	Sends   map[string]float64 `json:"sends"`
+	Plugins []Plugin           `json:"plugins"`
+}
+type Plugin struct {
+	Name   string  `json:"name"`
+	Params []Param `json:"params"`
+}
+type Param struct {
+	Name    string  `json:"name"`
+	Value   float64 `json:"value"`
+	Display string  `json:"display"`
+}
+
 type Fake struct {
-	daw.Client
-
-	mu     sync.Mutex
-	values map[string]any
-	fx     map[string]float64
-	undos  int
+	mu      sync.Mutex
+	session Session
+	history []Session
+	undos   int
+	playing bool
+	seen    time.Time
 }
 
-// NewFake returns a Fake with nothing set yet.
+//go:embed default.json
+var defaultSession []byte
+
 func NewFake() *Fake {
-	return &Fake{values: map[string]any{}, fx: map[string]float64{}}
+	var s Session
+	if err := json.Unmarshal(defaultSession, &s); err != nil {
+		panic(err)
+	}
+	return NewSession(s)
 }
 
+func NewSession(s Session) *Fake {
+	b, _ := json.Marshal(s)
+	var copy Session
+	_ = json.Unmarshal(b, &copy)
+	return &Fake{session: copy, seen: time.Now()}
+}
+func LoadSession(path string) (*Fake, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var s Session
+	if err = json.Unmarshal(b, &s); err != nil {
+		return nil, err
+	}
+	return NewSession(s), nil
+}
 func (f *Fake) Parameters() []daw.Parameter {
-	return []daw.Parameter{
-		{Name: "volume", Kind: daw.Numeric, Readable: true},
-		{Name: "mute", Kind: daw.Toggle, Readable: true},
-	}
+	return []daw.Parameter{{Name: "volume", Kind: daw.Numeric, Readable: true}, {Name: "pan", Kind: daw.Numeric, Readable: true}, {Name: "mute", Kind: daw.Toggle, Readable: true}, {Name: "solo", Kind: daw.Toggle, Readable: true}, {Name: "send", Kind: daw.Numeric}}
 }
-
-func (f *Fake) SetParam(track int, name string, value any) error {
-	if track < 1 {
-		return daw.ErrInvalidTrack
+func (f *Fake) delay(timeout time.Duration) error {
+	d := time.Duration(2+time.Now().UnixNano()%4) * time.Millisecond
+	if timeout < d {
+		if timeout > 0 {
+			time.Sleep(timeout)
+		}
+		return daw.ErrValueUnknown
 	}
-	var kind daw.Kind
+	time.Sleep(d)
+	return nil
+}
+func (f *Fake) reply() { _ = f.delay(time.Second) }
+
+func (f *Fake) snapshot() {
+	b, _ := json.Marshal(f.session)
+	var s Session
+	_ = json.Unmarshal(b, &s)
+	f.history = append(f.history, s)
+	f.seen = time.Now()
+}
+func (f *Fake) track(n int) (*Track, error) {
+	if n < 1 {
+		return nil, daw.ErrInvalidTrack
+	}
+	if n > len(f.session.Tracks) {
+		return nil, daw.ErrValueUnknown
+	}
+	return &f.session.Tracks[n-1], nil
+}
+func valid(v float64) error {
+	if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 || v > 1 {
+		return daw.ErrValueOutOfRange
+	}
+	return nil
+}
+func (f *Fake) SetParam(track int, name string, value any) error {
 	switch name {
-	case "volume":
-		kind = daw.Numeric
-	case "mute":
-		kind = daw.Toggle
+	case "volume", "pan":
+		v, ok := value.(float64)
+		if !ok {
+			return daw.ErrParamKind
+		}
+		if name == "volume" {
+			return f.SetTrackVolume(track, v)
+		}
+		return f.SetTrackPan(track, v)
+	case "mute", "solo":
+		v, ok := value.(bool)
+		if !ok {
+			return daw.ErrParamKind
+		}
+		if name == "mute" {
+			return f.SetTrackMute(track, v)
+		}
+		return f.SetTrackSolo(track, v)
+	case "send":
+		return daw.ErrParamKind
 	default:
 		return fmt.Errorf("%w %q", daw.ErrUnknownParam, name)
 	}
-	switch v := value.(type) {
-	case bool:
-		if kind != daw.Toggle {
-			return daw.ErrParamKind
-		}
-	case float64:
-		if kind != daw.Numeric {
-			return daw.ErrParamKind
-		}
-		if v < 0 || v > 1 {
-			return daw.ErrValueOutOfRange
-		}
-	default:
-		return daw.ErrParamKind
-	}
+}
+func (f *Fake) set(track int, name string, v any) error {
+	f.reply()
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.values[fmt.Sprintf("%d/%s", track, name)] = value
+	t, err := f.track(track)
+	if err != nil {
+		return err
+	}
+	f.snapshot()
+	switch name {
+	case "volume":
+		t.Volume = v.(float64)
+	case "pan":
+		t.Pan = v.(float64)*2 - 1
+	case "mute":
+		t.Mute = v.(bool)
+	case "solo":
+		t.Solo = v.(bool)
+	}
 	return nil
 }
-
-func (f *Fake) GetParam(track int, name string) (any, error) {
+func (f *Fake) SetTrackVolume(t int, v float64) error {
+	if t < 1 {
+		return daw.ErrInvalidTrack
+	}
+	if err := valid(v); err != nil {
+		return err
+	}
+	return f.set(t, "volume", v)
+}
+func (f *Fake) SetTrackPan(t int, v float64) error {
+	if t < 1 {
+		return daw.ErrInvalidTrack
+	}
+	if err := valid(v); err != nil {
+		return err
+	}
+	return f.set(t, "pan", v)
+}
+func (f *Fake) SetTrackMute(t int, v bool) error { return f.set(t, "mute", v) }
+func (f *Fake) SetTrackSolo(t int, v bool) error { return f.set(t, "solo", v) }
+func (f *Fake) SetTrackSendVolume(t, n int, v float64) error {
+	f.reply()
+	if t < 1 {
+		return daw.ErrInvalidTrack
+	}
+	if n < 1 {
+		return daw.ErrInvalidSend
+	}
+	if err := valid(v); err != nil {
+		return err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	value, ok := f.values[fmt.Sprintf("%d/%s", track, name)]
-	if !ok {
-		return nil, daw.ErrValueUnknown
+	tr, err := f.track(t)
+	if err != nil {
+		return err
 	}
-	return value, nil
+	if _, err = f.track(n); err != nil {
+		return err
+	}
+	f.snapshot()
+	if tr.Sends == nil {
+		tr.Sends = map[string]float64{}
+	}
+	tr.Sends[strconv.Itoa(n)] = v
+	return nil
 }
-
-func (f *Fake) ReadParam(track int, name string, timeout time.Duration) (any, error) {
-	return f.GetParam(track, name)
+func (f *Fake) GetParam(n int, name string) (any, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	t, err := f.track(n)
+	if err != nil {
+		return nil, err
+	}
+	switch name {
+	case "volume":
+		return t.Volume, nil
+	case "pan":
+		return (t.Pan + 1) / 2, nil
+	case "mute":
+		return t.Mute, nil
+	case "solo":
+		return t.Solo, nil
+	case "send":
+		return nil, daw.ErrNotReadable
+	default:
+		return nil, daw.ErrUnknownParam
+	}
 }
-
-func (f *Fake) ConfirmParam(track int, name string, timeout time.Duration) (any, error) {
-	return f.GetParam(track, name)
+func (f *Fake) ReadParam(n int, name string, timeout time.Duration) (any, error) {
+	if err := f.delay(timeout); err != nil {
+		return nil, err
+	}
+	return f.GetParam(n, name)
 }
-
+func (f *Fake) ConfirmParam(n int, name string, timeout time.Duration) (any, error) {
+	return f.ReadParam(n, name, timeout)
+}
 func (f *Fake) Tracks(timeout time.Duration) ([]daw.Track, error) {
-	return []daw.Track{{Number: 1, Name: "Guitar"}, {Number: 2, Name: "Vocals"}}, nil
+	if err := f.delay(timeout); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]daw.Track, len(f.session.Tracks))
+	for i, t := range f.session.Tracks {
+		out[i] = daw.Track{Number: i + 1, Name: t.Name}
+	}
+	return out, nil
 }
-
+func (f *Fake) Play() error {
+	f.reply()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.playing = true
+	return nil
+}
+func (f *Fake) Stop() error {
+	f.reply()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.playing = false
+	return nil
+}
 func (f *Fake) Undo() error {
+	f.reply()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.undos++
+	if len(f.history) > 0 {
+		f.session = f.history[len(f.history)-1]
+		f.history = f.history[:len(f.history)-1]
+	}
 	return nil
 }
-
-func (f *Fake) FXChain(track int, timeout time.Duration) ([]daw.FX, error) {
-	if track != 1 {
-		return nil, nil
-	}
-	return []daw.FX{{Number: 1, Name: "Reverb", Params: []daw.FXParam{{Number: 1, Name: "Mix"}}}}, nil
-}
-
-func (f *Fake) SetFXParam(track, fx, param int, value float64) error {
-	if track < 1 || fx < 1 || param < 1 {
-		return daw.ErrInvalidFX
+func (f *Fake) Undos() int { f.mu.Lock(); defer f.mu.Unlock(); return f.undos }
+func (f *Fake) FXChain(n int, timeout time.Duration) ([]daw.FX, error) {
+	if err := f.delay(timeout); err != nil {
+		return nil, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.fx[fmt.Sprintf("%d/%d/%d", track, fx, param)] = value
+	t, err := f.track(n)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]daw.FX, len(t.Plugins))
+	for i, p := range t.Plugins {
+		out[i] = daw.FX{Number: i + 1, Name: p.Name}
+		for j, v := range p.Params {
+			kind := daw.KindOfText(v.Display)
+			steps := 0
+			if kind == "switch" {
+				steps = 2
+			}
+			out[i].Params = append(out[i].Params, daw.FXParam{Number: j + 1, Name: v.Name, Kind: kind, Steps: steps})
+		}
+	}
+	return out, nil
+}
+func (f *Fake) param(t, x, p int) (*Param, error) {
+	if x < 1 || p < 1 {
+		return nil, daw.ErrInvalidFX
+	}
+	tr, err := f.track(t)
+	if err != nil {
+		return nil, err
+	}
+	if x > len(tr.Plugins) || p > len(tr.Plugins[x-1].Params) {
+		return nil, daw.ErrValueUnknown
+	}
+	return &tr.Plugins[x-1].Params[p-1], nil
+}
+func (f *Fake) SetFXParam(t, x, p int, v float64) error {
+	f.reply()
+	if err := valid(v); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	param, err := f.param(t, x, p)
+	if err != nil {
+		return err
+	}
+	f.snapshot()
+	param.Value = v
+	if daw.KindOfText(param.Display) == "switch" {
+		if v >= .5 {
+			param.Display = "On"
+		} else {
+			param.Display = "Off"
+		}
+	} else {
+		param.Display = fmt.Sprintf("%.0f%%", v*100)
+	}
 	return nil
 }
-
-func (f *Fake) ConfirmFXParam(track, fx, param int, timeout time.Duration) (float64, error) {
-	return f.ReadFXParam(track, fx, param, timeout)
-}
-
-func (f *Fake) ReadFXParam(track, fx, param int, timeout time.Duration) (float64, error) {
+func (f *Fake) GetFXParam(t, x, p int) (float64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	value, ok := f.fx[fmt.Sprintf("%d/%d/%d", track, fx, param)]
-	if !ok {
-		return 0, daw.ErrValueUnknown
+	param, err := f.param(t, x, p)
+	if err != nil {
+		return 0, err
 	}
-	return value, nil
+	return param.Value, nil
 }
-
-// Undos is how many times undo was asked for.
-func (f *Fake) Undos() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.undos
+func (f *Fake) ReadFXParam(t, x, p int, timeout time.Duration) (float64, error) {
+	if err := f.delay(timeout); err != nil {
+		return 0, err
+	}
+	return f.GetFXParam(t, x, p)
 }
+func (f *Fake) ConfirmFXParam(t, x, p int, timeout time.Duration) (float64, error) {
+	return f.ReadFXParam(t, x, p, timeout)
+}
+func (f *Fake) LastSeen() time.Time              { f.mu.Lock(); defer f.mu.Unlock(); return f.seen }
+func (f *Fake) Probe(timeout time.Duration) bool { return f.delay(timeout) == nil }

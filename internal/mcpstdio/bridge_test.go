@@ -111,9 +111,8 @@ func TestAChangedHolderIsFoundAgain(t *testing.T) {
 	}
 }
 
-// Undo is not repeatable, but a call the old holder never received is safe
-// to send to the new one: it runs exactly once.
-func TestUndoNeverSentIsSentToTheNewHolderOnce(t *testing.T) {
+// Undo is never retried, including when the old holder did not receive it.
+func TestUndoNeverRetriesAfterHolderChanges(t *testing.T) {
 	dir := t.TempDir()
 	_, stop := holdFake(t, dir)
 	client := host(t, newBridge(dir))
@@ -122,10 +121,10 @@ func TestUndoNeverSentIsSentToTheNewHolderOnce(t *testing.T) {
 	stop()
 	second, stopSecond := holdFake(t, dir)
 	defer stopSecond()
-	if result := call(t, client, "undo", nil); result.IsError {
-		t.Fatalf("undo after the holder changed: %s", text(result))
+	if result := call(t, client, "undo", nil); !result.IsError {
+		t.Fatalf("undo unexpectedly retried: %s", text(result))
 	}
-	if second.Undos() != 1 {
+	if second.Undos() != 0 {
 		t.Fatalf("undo ran %d times on the new holder", second.Undos())
 	}
 }
@@ -183,5 +182,22 @@ func TestTheBridgeLetsTheDAWGoToTheWindow(t *testing.T) {
 	}
 	if b.held != nil {
 		t.Fatal("the bridge took the DAW back from the window")
+	}
+}
+
+func TestDemoDoesNotUseExistingHolder(t *testing.T) {
+	dir := t.TempDir()
+	existing, stop := holdFake(t, dir)
+	defer stop()
+	b := newBridge(dir)
+	b.dawName = "demo"
+	client := host(t, b)
+	result := call(t, client, "set_param", map[string]any{"track_id": 1, "param_name": "volume", "value": 0.31})
+	if result.IsError {
+		t.Fatalf("set_param: %s", text(result))
+	}
+	value, err := existing.GetParam(1, "volume")
+	if err != nil || value == float64(.31) {
+		t.Fatalf("existing holder was changed: %v %v", value, err)
 	}
 }

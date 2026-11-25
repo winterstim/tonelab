@@ -12,6 +12,7 @@ package dawtest
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/winterstim/tonelab/internal/daw"
 )
@@ -83,6 +84,15 @@ func AssertClientContract(t *testing.T, client daw.Client) {
 		}
 	})
 
+	t.Run("rejects invalid send destinations and levels", func(t *testing.T) {
+		if err := client.SetTrackSendVolume(1, 0, 0.5); !errors.Is(err, daw.ErrInvalidSend) {
+			t.Errorf("destination: %v", err)
+		}
+		if err := client.SetTrackSendVolume(1, 2, 1.5); !errors.Is(err, daw.ErrValueOutOfRange) {
+			t.Errorf("level: %v", err)
+		}
+	})
+
 	t.Run("accepts what it says it accepts", func(t *testing.T) {
 		params, _ := daw.ParametersOf(client)
 
@@ -116,4 +126,75 @@ func firstNumeric(t *testing.T, client daw.Client) string {
 	}
 	t.Fatal("no numeric parameter to test the range with")
 	return ""
+}
+
+// AssertStateContract exercises stateful operations against a session with at
+// least two tracks and a named parameter on the first track.
+func AssertStateContract(t *testing.T, client daw.Client) {
+	t.Helper()
+	state := client.(interface {
+		Tracks(time.Duration) ([]daw.Track, error)
+		ReadParam(int, string, time.Duration) (any, error)
+		Undo() error
+		FXChain(int, time.Duration) ([]daw.FX, error)
+		SetFXParam(int, int, int, float64) error
+		ReadFXParam(int, int, int, time.Duration) (float64, error)
+	})
+	const timeout = 3 * time.Second
+	tracks, err := state.Tracks(timeout)
+	if err != nil || len(tracks) < 2 {
+		t.Fatalf("tracks: %v, %v", tracks, err)
+	}
+	chain, err := state.FXChain(tracks[0].Number, timeout)
+	if err != nil || len(chain) == 0 || len(chain[0].Params) == 0 {
+		t.Fatalf("chain: %v, %v", chain, err)
+	}
+	fx, param := chain[0], chain[0].Params[0]
+	if fx.Name == "" || param.Name == "" {
+		t.Fatal("effect and parameter must have names")
+	}
+	track := tracks[0].Number
+	original, err := state.ReadParam(track, "volume", timeout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial, err := state.ReadFXParam(track, fx.Number, param.Number, timeout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := 0.21
+	if initial == changed {
+		changed = 0.79
+	}
+	if err = client.SetTrackVolume(track, .37); err != nil {
+		t.Fatal(err)
+	}
+	if err = state.SetFXParam(track, fx.Number, param.Number, changed); err != nil {
+		t.Fatal(err)
+	}
+	got, err := state.ReadFXParam(track, fx.Number, param.Number, timeout)
+	if err != nil || got != changed {
+		t.Fatalf("named effect %s/%s: %v, %v", fx.Name, param.Name, got, err)
+	}
+	if err = state.Undo(); err != nil {
+		t.Fatal(err)
+	}
+	got, err = state.ReadFXParam(track, fx.Number, param.Number, timeout)
+	if err != nil || got != initial {
+		t.Fatalf("first undo: %v, %v", got, err)
+	}
+	volume, err := state.ReadParam(track, "volume", timeout)
+	if err != nil || volume != float64(.37) {
+		t.Fatalf("volume after first undo: %v, %v", volume, err)
+	}
+	if err = state.Undo(); err != nil {
+		t.Fatal(err)
+	}
+	volume, err = state.ReadParam(track, "volume", timeout)
+	if err != nil || volume != original {
+		t.Fatalf("second undo: %v, %v", volume, err)
+	}
+	if err = client.SetTrackSendVolume(track, tracks[1].Number, .4); err != nil {
+		t.Fatalf("send: %v", err)
+	}
 }

@@ -83,10 +83,12 @@ func (b *bridge) backend(ctx context.Context) (*mcp.ClientSession, error) {
 		return b.session, nil
 	}
 	for {
-		if session, holder, err := mcplocal.Dial(ctx, b.dir, b.client); err == nil {
-			log.Printf("[tonelab] reaching the DAW through process %d", holder.PID)
-			b.session = session
-			return session, nil
+		if b.dawName != "demo" {
+			if session, holder, err := mcplocal.Dial(ctx, b.dir, b.client); err == nil {
+				log.Printf("[tonelab] reaching the DAW through process %d", holder.PID)
+				b.session = session
+				return session, nil
+			}
 		}
 		if time.Since(b.released) >= releaseGrace {
 			break
@@ -114,7 +116,7 @@ func (b *bridge) hold(ctx context.Context) error {
 	if b.dawName != "" {
 		settings.DAW.Backend = b.dawName
 	}
-	runtime, err := app.Assemble(settings, b.configPath)
+	runtime, err := app.AssembleMCP(settings, b.configPath)
 	if err != nil {
 		return err
 	}
@@ -130,7 +132,10 @@ func (b *bridge) hold(ctx context.Context) error {
 		return err
 	}
 	h := &held{runtime: runtime, session: session}
-	stop, err := mcplocal.Hold(server, b.dir, func() { b.release(h) })
+	stop := func() {}
+	if b.dawName != "demo" {
+		stop, err = mcplocal.Hold(server, b.dir, func() { b.release(h) })
+	}
 	if err != nil {
 		// Unshared is still working: this host has the DAW, and only
 		// another one looking for it would miss out.
@@ -240,7 +245,7 @@ func (b *bridge) forwardTool(tool *mcp.Tool) mcp.ToolHandler {
 				return result, err
 			}
 			b.drop(session)
-			if attempt > 0 || !(repeatable || notSent(err)) || ctx.Err() != nil {
+			if attempt > 0 || tool.Name == "undo" || !(repeatable || notSent(err)) || ctx.Err() != nil {
 				return failure("daw_moved", fmt.Sprintf("The connection to the DAW changed during the call, so whether %s ran is not known. Check the value before calling again.", tool.Name)), nil
 			}
 		}

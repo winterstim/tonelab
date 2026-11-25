@@ -31,6 +31,13 @@ func renderResponse(r app.AgentResponse) string {
 	if r.Error != nil {
 		out = append(out, theme.Error.Render("  ✗ "+r.Error.Message)+theme.Muted.Render("  ("+r.Error.Code+")"))
 	}
+	if r.UsageCalls > 0 {
+		if r.CostKnown && r.SessionCostKnown {
+			out = append(out, theme.Muted.Render(fmt.Sprintf("  cost: %.6f; session: %.6f", r.Cost, r.SessionCost)))
+		} else {
+			out = append(out, theme.Muted.Render("  cost unavailable: usage or model prices are missing"))
+		}
+	}
 	return strings.Join(out, "\n")
 }
 

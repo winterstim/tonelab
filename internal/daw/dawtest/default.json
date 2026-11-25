@@ -1,0 +1,1 @@
+{"tracks":[{"name":"Guitar","volume":0.75,"pan":0,"mute":false,"solo":false,"sends":{},"plugins":[{"name":"Reverb","params":[{"name":"Mix","value":0.5,"display":"50%"}]}]},{"name":"Vocals","volume":0.75,"pan":0,"mute":false,"solo":false,"sends":{},"plugins":[]}]}

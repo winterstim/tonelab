@@ -13,4 +13,4 @@ func MustASCII(t *testing.T, value any) []byte {
 	return body
 }
 
-func KindOfTextForTest(readout string) string { return kindOfText(readout) }
+func KindOfTextForTest(readout string) string { return KindOfText(readout) }

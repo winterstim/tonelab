@@ -1,7 +1,10 @@
 package app
 
 import (
+	"context"
+	"io"
 	"log"
+	"os"
 	"path/filepath"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -11,6 +14,7 @@ import (
 	"github.com/winterstim/tonelab/internal/daw"
 	"github.com/winterstim/tonelab/internal/mcpserver"
 	"github.com/winterstim/tonelab/internal/search"
+	"github.com/winterstim/tonelab/internal/tracing"
 	"github.com/winterstim/tonelab/internal/version"
 )
 
@@ -24,13 +28,23 @@ type Runtime struct {
 	// Tools are for a host whose own model calls them: the same tools as
 	// the chat's over the same DAW, chain cache and search, but a set of
 	// their own, so a host's turns and the chat's do not end each other's.
-	Tools   *agent.Tools
-	release func()
+	Tools         *agent.Tools
+	release       func()
+	shutdownTrace func(context.Context) error
 }
 
 // Assemble opens the DAW, builds the live and preview agents over one
 // chain cache and one search provider, and the services above them.
 func Assemble(settings config.Config, configPath string) (*Runtime, error) {
+	return assemble(settings, configPath, os.Stdout)
+}
+
+// AssembleMCP reserves stdout for the MCP protocol.
+func AssembleMCP(settings config.Config, configPath string) (*Runtime, error) {
+	return assemble(settings, configPath, os.Stderr)
+}
+
+func assemble(settings config.Config, configPath string, traceOutput io.Writer) (*Runtime, error) {
 	client, release, err := OpenDAW(settings)
 	if err != nil {
 		return nil, err
@@ -45,13 +59,20 @@ func Assemble(settings config.Config, configPath string) (*Runtime, error) {
 		}
 	}
 
-	llm := agent.Config{BaseURL: settings.LLM.BaseURL, APIKey: settings.LLM.APIKey, Model: settings.LLM.Model}
+	shutdownTrace, err := tracing.Start(context.Background(), traceOutput)
+	if err != nil {
+		release()
+		return nil, err
+	}
+
+	llm := agent.Config{BaseURL: settings.LLM.BaseURL, APIKey: settings.LLM.APIKey, Model: settings.LLM.Model, Prices: settings.Prices}
 	tools := agent.NewTools(client)
 	live := agent.NewOrchestrator(llm, tools)
 	// A separate agent whose changing tools are disarmed, so a preview
 	// cannot reach the project even if something above it goes wrong.
 	previewTools := agent.NewPreviewTools(client)
 	previews := agent.NewOrchestrator(llm, previewTools)
+	previews.ShareCosts(live)
 	hostTools := agent.NewTools(client)
 
 	// All look at the same project, so all read from one chain cache,
@@ -76,11 +97,12 @@ func Assemble(settings config.Config, configPath string) (*Runtime, error) {
 	}
 
 	return &Runtime{
-		Agent:    BuildAgentService(live, previews, client, filepath.Join(dir, "conversations.json")),
-		Settings: NewSettingsService(configPath, live, previews, applySearch),
-		DAW:      client,
-		Tools:    hostTools,
-		release:  release,
+		Agent:         BuildAgentService(live, previews, client, filepath.Join(dir, "conversations.json")),
+		Settings:      NewSettingsService(configPath, live, previews, applySearch),
+		DAW:           client,
+		Tools:         hostTools,
+		release:       release,
+		shutdownTrace: shutdownTrace,
 	}, nil
 }
 
@@ -98,6 +120,11 @@ func (r *Runtime) MCPServer() *mcp.Server {
 
 // Close lets the DAW backend unsubscribe and releases the transport.
 func (r *Runtime) Close() {
+	if r.shutdownTrace != nil {
+		if err := r.shutdownTrace(context.Background()); err != nil {
+			log.Printf("[tonelab] trace shutdown: %v", err)
+		}
+	}
 	if closer, ok := r.DAW.(interface{ Close() error }); ok {
 		closer.Close()
 	}

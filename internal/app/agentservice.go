@@ -30,7 +30,12 @@ type PlannedCall struct {
 }
 
 type AgentResponse struct {
-	Message string
+	Message          string
+	UsageCalls       int
+	Cost             float64
+	CostKnown        bool
+	SessionCost      float64
+	SessionCostKnown bool
 	// Conversation is the thread this answers, which a window showing
 	// another one needs in order not to draw it there.
 	Conversation string
@@ -489,7 +494,7 @@ func (o orchestratorBrain) Restore(exchanges []Exchange) {
 // contract's types out of the agent and the agent's out of the frontend.
 func convert(response agent.Response) AgentResponse {
 
-	converted := AgentResponse{Message: response.Message}
+	converted := AgentResponse{Message: response.Message, UsageCalls: response.Tokens.Calls, Cost: response.Cost, CostKnown: response.CostKnown, SessionCost: response.SessionCost, SessionCostKnown: response.SessionCostKnown}
 	if response.Error != nil {
 		converted.Error = &AgentError{Code: response.Error.Code, Message: response.Error.Message}
 	}

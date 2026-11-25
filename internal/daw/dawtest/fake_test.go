@@ -7,5 +7,7 @@ import (
 )
 
 func TestFakeMeetsTheClientContract(t *testing.T) {
-	dawtest.AssertClientContract(t, dawtest.NewFake())
+	f := dawtest.NewFake()
+	dawtest.AssertClientContract(t, f)
+	dawtest.AssertStateContract(t, f)
 }

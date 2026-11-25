@@ -3,6 +3,7 @@ package app
 import (
 	"github.com/winterstim/tonelab/internal/config"
 	"github.com/winterstim/tonelab/internal/daw"
+	"github.com/winterstim/tonelab/internal/daw/dawtest"
 	"github.com/winterstim/tonelab/internal/midi"
 )
 
@@ -10,6 +11,9 @@ import (
 // channel FL Studio's scripting sandbox allows. Nothing here names a DAW.
 // The returned func releases the port.
 func OpenDAW(settings config.Config) (daw.Client, func(), error) {
+	if settings.DAW.Backend == "demo" {
+		return dawtest.NewFake(), func() {}, nil
+	}
 	port, err := midi.Open("Tonelab")
 	if err != nil {
 		return nil, nil, err

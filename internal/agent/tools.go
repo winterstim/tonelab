@@ -10,10 +10,14 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/winterstim/tonelab/internal/daw"
 	"github.com/winterstim/tonelab/internal/search"
@@ -143,6 +147,9 @@ type Tools struct {
 	dryRun bool
 }
 
+// Client returns the underlying DAW for protocol-specific operations.
+func (t *Tools) Client() daw.Client { return t.daw }
+
 func NewTools(client daw.Client) *Tools {
 	return &Tools{daw: client}
 }
@@ -257,11 +264,35 @@ func (t *Tools) parameterNames() string {
 // tool wrongly is an ordinary outcome it must be able to read and retry from,
 // not a transport fault.
 func (t *Tools) Call(name string, args json.RawMessage) Result {
+	return t.CallContext(context.Background(), name, args)
+}
+
+func (t *Tools) CallContext(ctx context.Context, name string, args json.RawMessage) (result Result) {
+	ctx, span := otel.Tracer("tonelab/agent").Start(ctx, "tool.call")
+	// Report field names, not potentially sensitive argument values.
+	var fields map[string]json.RawMessage
+	var keys []string
+	if span.IsRecording() && json.Unmarshal(args, &fields) == nil {
+		for key := range fields {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+	}
+	summary := strings.Join(keys, ",")
+	span.SetAttributes(attribute.String("tool.name", name), attribute.String("tool.arguments", summary))
+	defer func() {
+		status := "ok"
+		if result.Error != nil {
+			status = result.Error.Code
+		}
+		span.SetAttributes(attribute.String("tool.status", status))
+		span.End()
+	}()
 	switch name {
 	case "get_param":
 		return t.getParam(args)
 	case "set_param":
-		return t.setParam(args)
+		return t.setParam(ctx, args)
 	case "list_tracks":
 		return t.listTracks()
 	case "undo":
@@ -273,7 +304,7 @@ func (t *Tools) Call(name string, args json.RawMessage) Result {
 	case "get_fx_param":
 		return t.getFXParam(args)
 	case "set_fx_param":
-		return t.setFXParam(args)
+		return t.setFXParam(ctx, args)
 	case "search":
 		return t.searchWeb(args)
 	case "fetch_page":
@@ -415,7 +446,9 @@ type Applied struct {
 // account rather than ours. A parameter the DAW never reports still succeeds:
 // the command was accepted, and saying so plainly beats both a false
 // confirmation and a false failure.
-func (t *Tools) confirm(track int, name string, requested any) Applied {
+func (t *Tools) confirm(ctx context.Context, track int, name string, requested any) Applied {
+	_, span := otel.Tracer("tonelab/agent").Start(ctx, "readback.confirm")
+	defer span.End()
 	applied := Applied{Track: track, Param: name, Requested: requested}
 
 	source, ok := t.daw.(reader)
@@ -570,7 +603,7 @@ func (t *Tools) getParam(args json.RawMessage) Result {
 	return Result{Value: value}
 }
 
-func (t *Tools) setParam(args json.RawMessage) Result {
+func (t *Tools) setParam(ctx context.Context, args json.RawMessage) Result {
 	var decoded setArgs
 	if err := json.Unmarshal(args, &decoded); err != nil {
 		return invalidArguments(err.Error())
@@ -610,7 +643,7 @@ func (t *Tools) setParam(args json.RawMessage) Result {
 	// Confirmed rather than assumed. The command left over a socket that
 	// guarantees nothing, and the model reports to a user on the strength of
 	// what we return here, so "sent" and "done" must not be the same word.
-	return Result{Value: t.confirm(track, *decoded.ParamName, value)}
+	return Result{Value: t.confirm(ctx, track, *decoded.ParamName, value)}
 }
 
 // domainFailureFor maps the DAW layer's sentinels onto codes, each a different

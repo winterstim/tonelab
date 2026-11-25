@@ -171,6 +171,19 @@ window.
 }
 ```
 
+Optional `prices` maps each model name to input, cached input, and output
+prices per million tokens in the same currency, for example:
+`"prices": {"my-model": {"input": 2.0, "cached": 0.5, "output": 8.0}}`.
+The CLI reports turn and process-session estimates when usage and prices are
+available. Configure free models explicitly with zero prices. Preview and live
+turns share the process-session total. MCP hosts supply their own models, so
+ToneLab cannot report their token usage or cost.
+
+Tracing is off by default. Set `OTEL_EXPORTER_OTLP_ENDPOINT` to export spans
+via OTLP/HTTP, or `TONELAB_TRACE=stdout` for development JSON. In an MCP process, development traces go to stderr so stdout remains
+available for the protocol.
+Tool spans include argument field names rather than values.
+
 `search` is optional: `brave` with a key, or `searxng` with the instance's
 `base_url`. Leave the section out to give the agent no web access.
 

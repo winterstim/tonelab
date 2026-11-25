@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/winterstim/tonelab/internal/agent"
 	"github.com/winterstim/tonelab/internal/daw"
 	"github.com/winterstim/tonelab/internal/search"
 )
@@ -53,10 +54,11 @@ type Search struct {
 }
 
 type Config struct {
-	LLM    LLM    `json:"llm"`
-	DAW    DAW    `json:"daw"`
-	UI     UI     `json:"ui"`
-	Search Search `json:"search"`
+	LLM    LLM                    `json:"llm"`
+	DAW    DAW                    `json:"daw"`
+	UI     UI                     `json:"ui"`
+	Search Search                 `json:"search"`
+	Prices map[string]agent.Price `json:"prices,omitempty"`
 }
 
 // String masks the key. The likeliest way to leak a secret is a log line
@@ -164,6 +166,11 @@ func (c Config) validate() error {
 		return errors.New("llm.model is required, the model name the endpoint expects")
 	case c.UI.Theme != "" && c.UI.Theme != "light" && c.UI.Theme != "dark" && c.UI.Theme != "system":
 		return fmt.Errorf("ui.theme %q is not one of: light, dark, system", c.UI.Theme)
+	}
+	for model, price := range c.Prices {
+		if price.Input < 0 || price.Cached < 0 || price.Output < 0 {
+			return fmt.Errorf("prices.%s must not contain negative prices", model)
+		}
 	}
 	if c.Search.Provider != "" {
 		if _, err := search.New(c.SearchConfig()); err != nil {

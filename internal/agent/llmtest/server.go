@@ -33,6 +33,7 @@ type Turn struct {
 	// Content is the assistant's text. Ignored when ToolCalls is set, since
 	// the API reports content as null alongside tool calls.
 	Content string
+	Usage   map[string]any
 
 	ToolCalls []ToolCall
 
@@ -158,7 +159,7 @@ func completion(turn Turn) string {
 		message["content"] = turn.Content
 	}
 
-	body, _ := json.Marshal(map[string]any{
+	bodyMap := map[string]any{
 		"id":      "chatcmpl-test",
 		"object":  "chat.completion",
 		"created": 0,
@@ -168,6 +169,10 @@ func completion(turn Turn) string {
 			"message":       message,
 			"finish_reason": finish,
 		}},
-	})
+	}
+	if turn.Usage != nil {
+		bodyMap["usage"] = turn.Usage
+	}
+	body, _ := json.Marshal(bodyMap)
 	return string(body)
 }

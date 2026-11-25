@@ -14,6 +14,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
 )
 
 // maxSchemaRetries bounds how often a model is asked to correct a tool call
@@ -56,6 +59,10 @@ type Config struct {
 	BaseURL string
 	APIKey  string
 	Model   string
+	Prices  map[string]Price
+
+	// PromptPrefix allows evaluation runs to vary the cacheable prefix.
+	PromptPrefix string
 
 	// Timeout is how long one request may take. Configurable because a local
 	// model on a busy machine is far slower than a hosted one, and because a
@@ -81,7 +88,11 @@ type Response struct {
 	Steps []Step
 
 	// Tokens is what the turn cost, as the endpoint reported it.
-	Tokens Tokens
+	Tokens           Tokens
+	Cost             float64
+	CostKnown        bool
+	SessionCost      float64
+	SessionCostKnown bool
 
 	// Plan is what a preview turn would have done, in the form it would have
 	// done it. Kept executable rather than described, because re-asking a
@@ -151,6 +162,7 @@ type Orchestrator struct {
 	// than as the product having no memory.
 	mu      sync.Mutex
 	history []message
+	costs   *costLedger
 }
 
 func NewOrchestrator(config Config, tools *Tools) *Orchestrator {
@@ -162,6 +174,7 @@ func NewOrchestrator(config Config, tools *Tools) *Orchestrator {
 		config: config,
 		tools:  tools,
 		http:   &http.Client{Timeout: timeout},
+		costs:  &costLedger{known: true},
 	}
 }
 
@@ -211,7 +224,7 @@ type completionResponse struct {
 		Message      message `json:"message"`
 		FinishReason string  `json:"finish_reason"`
 	} `json:"choices"`
-	Usage struct {
+	Usage *struct {
 		Prompt     int `json:"prompt_tokens"`
 		Completion int `json:"completion_tokens"`
 		Details    struct {
@@ -229,14 +242,19 @@ type Tokens struct {
 	Cached     int `json:"cached"`
 	// Calls is how many completions the turn took; each one carries the
 	// whole context again, so it is the multiplier on everything else.
-	Calls int `json:"calls"`
+	Calls        int  `json:"calls"`
+	MissingUsage bool `json:"missing_usage,omitempty"`
 }
 
 func (t *Tokens) add(u completionResponse) {
+	t.Calls++
+	if u.Usage == nil {
+		t.MissingUsage = true
+		return
+	}
 	t.Prompt += u.Usage.Prompt
 	t.Completion += u.Usage.Completion
 	t.Cached += u.Usage.Details.Cached
-	t.Calls++
 }
 
 type apiError struct {
@@ -255,9 +273,28 @@ func (o *Orchestrator) Send(text string) Response {
 // most of a minute, and a user who has changed their mind should not have to
 // watch it finish; commands already sent to the DAW stay sent, which is what
 // undo is for.
-func (o *Orchestrator) SendContext(ctx context.Context, text string) Response {
+func (o *Orchestrator) SendContext(ctx context.Context, text string) (response Response) {
+	var tokens Tokens
+	model := o.settings()
+	defer func() {
+		response.Tokens = tokens
+		response.Cost, response.CostKnown = tokens.Cost(model.Prices, model.Model)
+		o.costs.mu.Lock()
+		if response.CostKnown {
+			o.costs.total += response.Cost
+		} else if tokens.Calls > 0 {
+			o.costs.known = false
+		}
+		response.SessionCost, response.SessionCostKnown = o.costs.total, o.costs.known
+		if tokens.Calls > 0 {
+			log.Printf("[agent] cost turn=%g known=%t session=%g session_known=%t", response.Cost, response.CostKnown, response.SessionCost, response.SessionCostKnown)
+		}
+		o.costs.mu.Unlock()
+	}()
+	ctx, turnSpan := otel.Tracer("tonelab/agent").Start(ctx, "agent.turn")
+	defer turnSpan.End()
 	o.tools.BeginTurn()
-	conversation := append([]message{{Role: "system", Content: o.prompt()}}, o.remembered()...)
+	conversation := append([]message{{Role: "system", Content: o.settings().PromptPrefix + o.prompt()}}, o.remembered()...)
 	conversation = append(conversation, message{Role: "user", Content: text})
 
 	waits := 0
@@ -266,7 +303,6 @@ func (o *Orchestrator) SendContext(ctx context.Context, text string) Response {
 	var changed []Change
 	var plan []PlannedCall
 	var steps []Step
-	var tokens Tokens
 
 	for step := 0; step < maxSteps; step++ {
 		if cancelled(ctx) {
@@ -313,7 +349,7 @@ func (o *Orchestrator) SendContext(ctx context.Context, text string) Response {
 				return stopped(changed, steps)
 			}
 
-			result, applied, planned := o.execute(call)
+			result, applied, planned := o.execute(ctx, call)
 			conversation = append(conversation, result)
 			steps = append(steps, describe(call, result))
 			if applied != nil {
@@ -338,8 +374,8 @@ func (o *Orchestrator) SendContext(ctx context.Context, text string) Response {
 // execute runs one tool call and phrases the outcome as a tool message. A
 // failure is reported to the model rather than ending the turn, because the
 // codes exist precisely so it can choose a different move.
-func (o *Orchestrator) execute(call toolCall) (message, *Change, *PlannedCall) {
-	result := o.tools.Call(call.Function.Name, json.RawMessage(call.Function.Arguments))
+func (o *Orchestrator) execute(ctx context.Context, call toolCall) (message, *Change, *PlannedCall) {
+	result := o.tools.CallContext(ctx, call.Function.Name, json.RawMessage(call.Function.Arguments))
 
 	body, err := json.Marshal(result)
 	if err != nil {
@@ -479,6 +515,13 @@ func stopped(changed []Change, steps []Step) Response {
 
 func (o *Orchestrator) complete(ctx context.Context, conversation []message, tokens *Tokens) (message, *Error) {
 	config := o.settings()
+	ctx, span := otel.Tracer("tonelab/agent").Start(ctx, "llm.call")
+	started := time.Now()
+	defer func() {
+		span.SetAttributes(attribute.Int64("latency_ms", time.Since(started).Milliseconds()))
+		span.End()
+	}()
+	span.SetAttributes(attribute.String("model", config.Model))
 
 	body, err := json.Marshal(completionRequest{
 		Model:       config.Model,
@@ -537,6 +580,9 @@ func (o *Orchestrator) complete(ctx context.Context, conversation []message, tok
 	}
 	if len(decoded.Choices) == 0 {
 		return message{}, &Error{Code: "llm_unreadable", Message: "The endpoint returned no reply."}
+	}
+	if decoded.Usage != nil {
+		span.SetAttributes(attribute.Int("tokens.prompt", decoded.Usage.Prompt), attribute.Int("tokens.completion", decoded.Usage.Completion), attribute.Int("tokens.cached", decoded.Usage.Details.Cached))
 	}
 	if tokens != nil {
 		tokens.add(decoded)
@@ -685,12 +731,14 @@ func describe(call toolCall, result message) Step {
 // again. That is the point of holding it: a model asked twice can answer
 // differently, and the user approved the first answer.
 func (o *Orchestrator) Apply(plan []PlannedCall) Response {
+	ctx, span := otel.Tracer("tonelab/agent").Start(context.Background(), "agent.turn")
+	defer span.End()
 	var changed []Change
 
 	var steps []Step
 
 	for _, call := range plan {
-		result := o.tools.Call(call.Tool, json.RawMessage(call.Arguments))
+		result := o.tools.CallContext(ctx, call.Tool, json.RawMessage(call.Arguments))
 
 		body, _ := json.Marshal(result)
 		steps = append(steps, Step{
@@ -716,3 +764,6 @@ func (o *Orchestrator) Apply(plan []PlannedCall) Response {
 	}
 	return Response{Message: "Applied.", Changed: changed, Steps: steps}
 }
+
+// ShareCosts includes both live and preview turns in the same session total.
+func (o *Orchestrator) ShareCosts(other *Orchestrator) { o.costs = other.costs }
