@@ -3,6 +3,7 @@ package daw
 import (
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -94,6 +95,21 @@ func (f *FLStudio) receive() {
 // ask sends one request and waits for its reply. Ids make concurrent
 // requests safe, and a reply to a request that timed out is dropped.
 func (f *FLStudio) ask(timeout time.Duration, request map[string]any) (map[string]any, error) {
+	reply, err := f.askOnce(timeout, request)
+	// The first request after FL reloads its script can be lost while the
+	// script starts. A read is safe to send again; a write is not, since it
+	// may have landed and only the reply was lost.
+	if err != nil && errors.Is(err, errNoReply) && readOnlyOps[fmt.Sprint(request["op"])] {
+		return f.askOnce(timeout, request)
+	}
+	return reply, err
+}
+
+var errNoReply = errors.New("no reply")
+
+var readOnlyOps = map[string]bool{"ping": true, "tracks": true, "get": true, "routeget": true, "fx": true, "params": true, "fxget": true, "transport_state": true}
+
+func (f *FLStudio) askOnce(timeout time.Duration, request map[string]any) (map[string]any, error) {
 	f.mu.Lock()
 	f.next++
 	id := f.next
@@ -125,7 +141,7 @@ func (f *FLStudio) ask(timeout time.Duration, request map[string]any) (map[strin
 		}
 		return reply, nil
 	case <-time.After(timeout):
-		return nil, fmt.Errorf("%w: no reply to %v", ErrValueUnknown, request["op"])
+		return nil, fmt.Errorf("%w: %w to %v", ErrValueUnknown, errNoReply, request["op"])
 	}
 }
 
@@ -572,19 +588,62 @@ func (f *FLStudio) Install() (string, error) {
 
 // ReadTrackSendVolume queries the destination-indexed mixer route directly.
 func (f *FLStudio) ReadTrackSendVolume(track, destination int, timeout time.Duration) (float64, error) {
+	state, err := f.ReadSendState(track, destination, timeout)
+	return state.Value, err
+}
+
+func (f *FLStudio) RemoveSend(track, destination int) error {
 	if err := validateTrack(track); err != nil {
-		return 0, err
+		return err
 	}
 	if destination < 1 {
-		return 0, ErrInvalidSend
+		return ErrInvalidSend
+	}
+	_, err := f.ask(flReplyTimeout, map[string]any{"op": "routeremove", "track": track, "to": destination})
+	return err
+}
+
+func (f *FLStudio) ReadSendState(track, destination int, timeout time.Duration) (SendState, error) {
+	if err := validateTrack(track); err != nil {
+		return SendState{}, err
+	}
+	if destination < 1 {
+		return SendState{}, ErrInvalidSend
 	}
 	reply, err := f.ask(timeout, map[string]any{"op": "routeget", "track": track, "to": destination})
 	if err != nil {
-		return 0, err
+		return SendState{}, err
 	}
 	value, ok := reply["value"].(float64)
 	if !ok {
-		return 0, ErrValueUnknown
+		return SendState{}, ErrValueUnknown
 	}
-	return value, nil
+	routed, ok := reply["routed"].(bool)
+	if !ok {
+		return SendState{}, ErrValueUnknown
+	}
+	return SendState{Routed: routed, Value: value}, nil
+}
+
+func (f *FLStudio) VersionInfo(timeout time.Duration) (VersionInfo, error) {
+	reply, err := f.ask(timeout, map[string]any{"op": "ping"})
+	if err != nil {
+		return VersionInfo{}, err
+	}
+	version, _ := reply["fl_version"].(string)
+	api, _ := numeric(reply["scripting_api"])
+	return VersionInfo{FLVersion: version, ScriptingAPI: int(api)}, nil
+}
+
+func (f *FLStudio) TransportState(timeout time.Duration) (TransportState, error) {
+	reply, err := f.ask(timeout, map[string]any{"op": "transport_state"})
+	if err != nil {
+		return TransportState{}, err
+	}
+	playing, ok := reply["playing"].(bool)
+	position, hasPosition := numeric(reply["position"])
+	if !ok || !hasPosition {
+		return TransportState{}, ErrValueUnknown
+	}
+	return TransportState{Playing: playing, Position: position}, nil
 }

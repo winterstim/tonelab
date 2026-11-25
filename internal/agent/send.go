@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"time"
 
 	"go.opentelemetry.io/otel"
@@ -12,25 +13,39 @@ import (
 )
 
 type sendReader interface {
-	ReadTrackSendVolume(track, destination int, timeout time.Duration) (float64, error)
+	ReadSendState(track, destination int, timeout time.Duration) (daw.SendState, error)
+	RemoveSend(track, destination int) error
 }
 
 func sendDefinitions() []Tool {
 	var definitions []Tool
-	for _, name := range []string{"get_send_level", "set_send_level"} {
+	for _, name := range []string{"get_send_level", "set_send_level", "remove_send"} {
 		props := map[string]any{
 			"track_id":    map[string]any{"type": "integer", "minimum": 1},
 			"destination": map[string]any{"type": "integer", "minimum": 1},
 		}
 		required := []string{"track_id", "destination"}
-		tool := Tool{Name: name, Description: "Read the normalized send level between two mixer tracks."}
+		tool := Tool{
+			Name:        name,
+			Description: "Read the normalized send level between two mixer tracks.",
+			ReturnType:  "{ routed: boolean; value: number; db_estimate?: number }",
+		}
 		if name == "set_send_level" {
 			props["value"] = map[string]any{"type": "number", "minimum": 0, "maximum": 1}
-			required = append(required, "value")
+			props["db"] = map[string]any{"type": "number", "minimum": -100, "maximum": 5.6}
 			tool.Effect = Changes
-			tool.Description = "Set the normalized send level between two mixer tracks."
+			tool.Description = "Set a send using normalized value or db (fader curve estimate)."
+			tool.ReturnType = "{ track: number; param: string; requested: { routed: boolean; value: number }; confirmed?: { routed: boolean; value: number }; note?: string }"
+		}
+		if name == "remove_send" {
+			tool.Effect = Changes
+			tool.Description = "Remove the route between two mixer tracks."
+			tool.ReturnType = "{ track: number; param: string; requested: { routed: boolean; value: number }; confirmed?: { routed: boolean; value: number }; note?: string }"
 		}
 		tool.InputSchema = map[string]any{"type": "object", "properties": props, "required": required}
+		if name == "set_send_level" {
+			tool.InputSchema["oneOf"] = []map[string]any{{"required": []string{"value"}}, {"required": []string{"db"}}}
+		}
 		definitions = append(definitions, tool)
 	}
 	return definitions
@@ -41,38 +56,74 @@ func (t *Tools) sendLevel(ctx context.Context, name string, args json.RawMessage
 		Track       int      `json:"track_id"`
 		Destination int      `json:"destination"`
 		Value       *float64 `json:"value"`
+		DB          *float64 `json:"db"`
 	}
 	writing := name == "set_send_level"
-	if json.Unmarshal(args, &req) != nil || req.Track < 1 || req.Destination < 1 || (writing && (req.Value == nil || *req.Value < 0 || *req.Value > 1)) {
-		return invalidArguments("Use positive track and destination IDs and, for writes, a value between 0 and 1.")
+	removing := name == "remove_send"
+	if json.Unmarshal(args, &req) != nil || req.Track < 1 || req.Destination < 1 {
+		return invalidArguments("Use positive track and destination IDs and a value between 0 and 1 for a level write.")
 	}
-	param := fmt.Sprintf("send:%d", req.Destination)
+	if writing {
+		if (req.DB == nil) == (req.Value == nil) {
+			return invalidArguments("Specify exactly one of value or db.")
+		}
+		if req.DB != nil {
+			value, err := daw.VolumeFromDB(*req.DB)
+			if err != nil {
+				return invalidArguments("Send dB must be between -100 and +5.6.")
+			}
+			req.Value = &value
+		}
+		if *req.Value < 0 || *req.Value > 1 {
+			return invalidArguments("Send value must be between 0 and 1.")
+		}
+	}
+
 	source, ok := t.daw.(sendReader)
-	if !writing {
-		if !ok {
-			return domainFailure(daw.ErrNotReadable)
-		}
-		value, err := source.ReadTrackSendVolume(req.Track, req.Destination, confirmTimeout)
-		if err != nil {
-			return domainFailure(err)
-		}
-		return Result{Value: value}
+	if !ok {
+		return domainFailure(daw.ErrNotReadable)
 	}
-	if t.dryRun {
-		return Result{Value: Planned{Description: fmt.Sprintf("Set send from track %d to track %d to %.3g", req.Track, req.Destination, *req.Value)}}
+	if t.dryRun && (writing || removing) {
+		return Result{Value: Planned{Description: fmt.Sprintf("%s from track %d to track %d", name, req.Track, req.Destination)}}
 	}
-	if err := t.daw.SetTrackSendVolume(req.Track, req.Destination, *req.Value); err != nil {
+	read := func() (daw.SendState, error) { return source.ReadSendState(req.Track, req.Destination, confirmTimeout) }
+	old, err := read()
+	if err != nil {
 		return domainFailure(err)
 	}
-	applied := Applied{Track: req.Track, Param: param, Requested: *req.Value}
+	if !writing && !removing {
+		return Result{Value: old}
+	}
+	desired := daw.SendState{}
+	if writing {
+		desired = daw.SendState{Routed: true, Value: *req.Value}
+	}
+	write := func(state daw.SendState) error {
+		if state.Routed {
+			return t.daw.SetTrackSendVolume(req.Track, req.Destination, state.Value)
+		}
+		return source.RemoveSend(req.Track, req.Destination)
+	}
+	if err := write(desired); err != nil {
+		return domainFailure(err)
+	}
+	if old != desired {
+		t.recordWrite(ctx, undoEntry{Track: req.Track, Param: fmt.Sprintf("send:%d", req.Destination), Value: old, restore: func(context.Context) bool {
+			if err := write(old); err != nil {
+				return false
+			}
+			got, err := read()
+			return err == nil && got.Routed == old.Routed && math.Abs(got.Value-old.Value) <= 1e-6
+		}})
+	}
 	_, span := otel.Tracer("tonelab/agent").Start(ctx, "readback.confirm")
 	defer span.End()
-	if ok {
-		if value, err := source.ReadTrackSendVolume(req.Track, req.Destination, confirmTimeout); err == nil {
-			applied.Confirmed = value
-			return Result{Value: applied}
-		}
+	actual, err := read()
+	applied := Applied{Track: req.Track, Param: fmt.Sprintf("send:%d", req.Destination), Requested: desired}
+	if err != nil {
+		applied.Note = err.Error()
+	} else {
+		applied.Confirmed = actual
 	}
-	applied.Note = "The DAW did not report this send level back, so the change is unverified."
 	return Result{Value: applied}
 }

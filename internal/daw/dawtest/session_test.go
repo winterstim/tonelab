@@ -20,7 +20,7 @@ func TestSessionChangesAndUndo(t *testing.T) {
 		t.Fatal(err)
 	}
 	tracks, err := f.Tracks(time.Second)
-	if err != nil || tracks[0].Name != "Keys" {
+	if err != nil || tracks[1].Name != "Keys" {
 		t.Fatalf("tracks: %v %v", tracks, err)
 	}
 	chain, err := f.FXChain(1, time.Second)

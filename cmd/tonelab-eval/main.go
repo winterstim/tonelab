@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/winterstim/tonelab/internal/agent"
+	"github.com/winterstim/tonelab/internal/daw/dawtest"
 )
 
 type change struct {
@@ -50,6 +51,7 @@ type result struct {
 	Success              bool         `json:"success"`
 	Reasons              []string     `json:"reasons,omitempty"`
 	Calls                int          `json:"tool_calls"`
+	DAWCalls             int          `json:"daw_calls"`
 	Needed               int          `json:"needed_calls"`
 	Changes              int          `json:"changes"`
 	Confirmed            int          `json:"confirmed"`
@@ -62,6 +64,7 @@ type result struct {
 type metrics struct {
 	Count         int          `json:"count"`
 	Success       float64      `json:"success"`
+	DAWCalls      int          `json:"daw_calls"`
 	Precision     *float64     `json:"tool_call_precision"`
 	Confirmed     *float64     `json:"confirmed_fraction"`
 	Refusal       *float64     `json:"refusal_accuracy"`
@@ -72,6 +75,7 @@ type metrics struct {
 	Cost          float64      `json:"cost"`
 }
 type report struct {
+	Mode       string             `json:"mode,omitempty"`
 	Model      string             `json:"model"`
 	Cache      string             `json:"cache"`
 	Rates      rates              `json:"rates_per_million"`
@@ -148,6 +152,17 @@ func score(s scenario, o observation) result {
 				seen[signature] = true
 			}
 		}
+		if resp.DAWCalls > 0 {
+			r.DAWCalls += resp.DAWCalls
+		} else {
+			for _, st := range resp.Steps {
+				if st.DAWCalls > 0 {
+					r.DAWCalls += st.DAWCalls
+				} else if st.Tool != "search" && st.Tool != "fetch_page" && st.Tool != "run_script" {
+					r.DAWCalls++
+				}
+			}
+		}
 		for _, c := range resp.Changed {
 			r.Changes++
 			if c.Confirmed != nil {
@@ -181,11 +196,11 @@ func score(s scenario, o observation) result {
 // contribute to the expected outcome. This is an estimate, not a gold trace.
 func usefulCall(s scenario, name string) bool {
 	switch name {
-	case "list_tracks", "list_fx", "find_params", "get_param", "get_fx_param", "get_send_level":
+	case "list_tracks", "list_fx", "find_params", "get_param", "get_fx_param", "get_send_level", "run_script":
 		return true
 	case "undo":
 		return s.Category == "undo"
-	case "set_param", "set_fx_param", "set_send_level":
+	case "set_param", "set_fx_param", "set_send_level", "remove_send":
 		return len(s.Expect.Changes) > 0 || s.Category == "undo"
 	}
 	return false
@@ -206,6 +221,7 @@ func aggregate(rs []result) metrics {
 			success++
 		}
 		calls += r.Calls
+		m.DAWCalls += r.DAWCalls
 		needed += r.Needed
 		changes += r.Changes
 		confirmed += r.Confirmed
@@ -287,17 +303,31 @@ func loadScenarios(root, only string, smoke bool) ([]scenario, error) {
 	}
 	return all, nil
 }
-func run(s scenario, model, base, keystr, cache string, rate rates) (result, error) {
-	f, err := loadSession("eval", s.Session)
+func run(s scenario, model, base, keystr, cache, mode string, rate rates) (result, error) {
+	return runWithRoot("eval", s, model, base, keystr, cache, mode, rate)
+}
+
+func runWithRoot(root string, s scenario, model, base, keystr, cache, mode string, rate rates) (result, error) {
+	f, err := loadSession(root, s.Session)
 	if err != nil {
 		return result{}, err
 	}
+	return runFake(s, f, model, base, keystr, cache, mode, rate), nil
+}
+
+func runFake(s scenario, f *dawtest.Fake, model, base, keystr, cache, mode string, rate rates) result {
 	initial := f.Snapshot()
 	prefix := ""
 	if cache == "off" {
 		prefix = fmt.Sprintf("Evaluation nonce: %d\n\n", time.Now().UnixNano())
 	}
-	a := agent.NewOrchestrator(agent.Config{BaseURL: base, APIKey: keystr, Model: model, PromptPrefix: prefix}, agent.NewTools(f))
+	a := agent.NewOrchestrator(agent.Config{
+		BaseURL:      base,
+		APIKey:       keystr,
+		Model:        model,
+		Mode:         mode,
+		PromptPrefix: prefix,
+	}, agent.NewTools(f))
 	turns := s.Turns
 	if len(turns) == 0 {
 		turns = []string{s.Prompt}
@@ -311,7 +341,7 @@ func run(s scenario, model, base, keystr, cache string, rate rates) (result, err
 	r := score(s, o)
 	r.LatencyMS = float64(time.Since(start).Microseconds()) / 1000
 	r.Cost = (float64(r.Tokens.Prompt-r.Tokens.Cached)*rate.Input + float64(r.Tokens.Cached)*rate.Cached + float64(r.Tokens.Completion)*rate.Output) / 1e6
-	return r, nil
+	return r
 }
 func percent(p *float64) string {
 	if p == nil {
@@ -321,7 +351,7 @@ func percent(p *float64) string {
 }
 func table(rep report) string {
 	var b strings.Builder
-	b.WriteString("| Category | Runs | Success | Precision | Confirmed | Refusal | Clarification | p50 ms | p95 ms | Prompt / cached / output | Cost USD |\n|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n")
+	b.WriteString("| Category | Runs | Success | DAW calls | LLM calls | Precision | Confirmed | Refusal | Clarification | p50 ms | p95 ms | Prompt / cached / output | Cost USD |\n|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n")
 	names := make([]string, 0, len(rep.Categories))
 	for n := range rep.Categories {
 		names = append(names, n)
@@ -333,10 +363,59 @@ func table(rep report) string {
 		if n != "Total" {
 			m = rep.Categories[n]
 		}
-		fmt.Fprintf(&b, "| %s | %d | %.1f%% | %s | %s | %s | %s | %.0f | %.0f | %d / %d / %d | $%.6f |\n", n, m.Count, m.Success*100, percent(m.Precision), percent(m.Confirmed), percent(m.Refusal), percent(m.Clarification), m.P50, m.P95, m.Tokens.Prompt, m.Tokens.Cached, m.Tokens.Completion, m.Cost)
+		fmt.Fprintf(&b, "| %s | %d | %.1f%% | %d | %d | %s | %s | %s | %s | %.0f | %.0f | %d / %d / %d | $%.6f |\n", n, m.Count, m.Success*100, m.DAWCalls, m.Tokens.Calls, percent(m.Precision), percent(m.Confirmed), percent(m.Refusal), percent(m.Clarification), m.P50, m.P95, m.Tokens.Prompt, m.Tokens.Cached, m.Tokens.Completion, m.Cost)
 	}
 	return b.String()
 }
+
+func compareTable(toolsRep, codeRep report) string {
+	var b strings.Builder
+	t := toolsRep.Total
+	c := codeRep.Total
+	b.WriteString("| Metric | tools | code |\n|---|---:|---:|\n")
+	fmt.Fprintf(&b, "| Success | %.1f%% | %.1f%% |\n", t.Success*100, c.Success*100)
+	fmt.Fprintf(&b, "| DAW calls | %d | %d |\n", t.DAWCalls, c.DAWCalls)
+	fmt.Fprintf(&b, "| LLM calls | %d | %d |\n", t.Tokens.Calls, c.Tokens.Calls)
+	fmt.Fprintf(&b, "| Tokens (prompt / cached / output) | %d / %d / %d | %d / %d / %d |\n",
+		t.Tokens.Prompt, t.Tokens.Cached, t.Tokens.Completion,
+		c.Tokens.Prompt, c.Tokens.Cached, c.Tokens.Completion)
+	fmt.Fprintf(&b, "| Latency p50/p95 ms | %.0f / %.0f | %.0f / %.0f |\n", t.P50, t.P95, c.P50, c.P95)
+	fmt.Fprintf(&b, "| Cost USD | $%.6f | $%.6f |\n", t.Cost, c.Cost)
+	return b.String()
+}
+
+func runReport(root string, ss []scenario, runs int, model, base, apiKey, cache, mode string, rate rates, pause time.Duration, retries int) (report, error) {
+	rep := report{Mode: mode, Model: model, Cache: cache, Rates: rate, Categories: map[string]metrics{}}
+	groups := map[string][]result{}
+	for _, s := range ss {
+		for i := 0; i < runs; i++ {
+			var r result
+			var err error
+			// A provider's rate limit or overload says nothing about the
+			// agent, so such runs are retried rather than scored as failures.
+			for attempt := 0; attempt <= retries; attempt++ {
+				if attempt > 0 || pause > 0 {
+					time.Sleep(pause * time.Duration(1+3*attempt))
+				}
+				r, err = runWithRoot(root, s, model, base, apiKey, cache, mode, rate)
+				if err != nil || !providerTrouble(r) {
+					break
+				}
+			}
+			if err != nil {
+				return report{}, fmt.Errorf("%s: %w", s.ID, err)
+			}
+			rep.Results = append(rep.Results, r)
+			groups[s.Category] = append(groups[s.Category], r)
+		}
+	}
+	rep.Total = aggregate(rep.Results)
+	for k, v := range groups {
+		rep.Categories[k] = aggregate(v)
+	}
+	return rep, nil
+}
+
 func main() {
 	if err := mainErr(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -344,7 +423,10 @@ func main() {
 	}
 }
 func mainErr() error {
+	pause := flag.Duration("pause", 0, "wait between scenarios, for rate-limited endpoints")
+	retries := flag.Int("retries", 2, "reruns of a scenario that hit a provider rate limit or timeout")
 	model := flag.String("model", "gpt-4.1-nano", "model")
+	mode := flag.String("mode", agent.ModeTools, "tools, code, or both")
 	runs := flag.Int("runs", 1, "runs per scenario")
 	cache := flag.String("cache", "on", "on or off")
 	only := flag.String("only", "", "category")
@@ -358,6 +440,9 @@ func mainErr() error {
 	flag.Parse()
 	if *runs < 1 || (*cache != "on" && *cache != "off") || *limit < 0 {
 		return errors.New("invalid runs, limit, or cache")
+	}
+	if *mode != agent.ModeTools && *mode != agent.ModeCode && *mode != "both" {
+		return fmt.Errorf("invalid mode %q: expected tools, code, or both", *mode)
 	}
 	apiKey := os.Getenv("OPENAI_API_KEY")
 	if apiKey == "" {
@@ -374,30 +459,41 @@ func mainErr() error {
 	if *limit > 0 && *limit < len(ss) {
 		ss = ss[:*limit]
 	}
-	rep := report{Model: *model, Cache: *cache, Rates: rates{*in, *cached, *output}, Categories: map[string]metrics{}}
-	groups := map[string][]result{}
-	for _, s := range ss {
-		for i := 0; i < *runs; i++ {
-			r, err := run(s, *model, base, apiKey, *cache, rep.Rates)
-			if err != nil {
-				return fmt.Errorf("%s: %w", s.ID, err)
-			}
-			rep.Results = append(rep.Results, r)
-			groups[s.Category] = append(groups[s.Category], r)
+	rate := rates{*in, *cached, *output}
+
+	var payload any
+	var md string
+	var checkReports []report
+
+	if *mode == "both" {
+		toolsRep, err := runReport("eval", ss, *runs, *model, base, apiKey, *cache, agent.ModeTools, rate, *pause, *retries)
+		if err != nil {
+			return err
 		}
+		codeRep, err := runReport("eval", ss, *runs, *model, base, apiKey, *cache, agent.ModeCode, rate, *pause, *retries)
+		if err != nil {
+			return err
+		}
+		payload = map[string]report{agent.ModeTools: toolsRep, agent.ModeCode: codeRep}
+		md = compareTable(toolsRep, codeRep)
+		checkReports = []report{toolsRep, codeRep}
+	} else {
+		rep, err := runReport("eval", ss, *runs, *model, base, apiKey, *cache, *mode, rate, *pause, *retries)
+		if err != nil {
+			return err
+		}
+		payload = rep
+		md = table(rep)
+		checkReports = []report{rep}
 	}
-	rep.Total = aggregate(rep.Results)
-	for k, v := range groups {
-		rep.Categories[k] = aggregate(v)
-	}
-	data, err := json.MarshalIndent(rep, "", "  ")
+
+	data, err := json.MarshalIndent(payload, "", "  ")
 	if err != nil {
 		return err
 	}
 	if err = os.WriteFile(*out, append(data, '\n'), 0644); err != nil {
 		return err
 	}
-	md := table(rep)
 	fmt.Print(md)
 	if err = os.WriteFile(strings.TrimSuffix(*out, filepath.Ext(*out))+".md", []byte(md), 0644); err != nil {
 		return err
@@ -416,9 +512,20 @@ func mainErr() error {
 		if t.MinSuccess < 0 || t.MinSuccess > 1 {
 			return errors.New("invalid threshold")
 		}
-		if rep.Total.Success < t.MinSuccess {
-			return fmt.Errorf("success %.3f below threshold %.3f", rep.Total.Success, t.MinSuccess)
+		for _, rep := range checkReports {
+			if rep.Total.Success < t.MinSuccess {
+				return fmt.Errorf("%s success %.3f below threshold %.3f", rep.Mode, rep.Total.Success, t.MinSuccess)
+			}
 		}
 	}
 	return nil
+}
+
+func providerTrouble(r result) bool {
+	for _, reason := range r.Reasons {
+		if strings.Contains(reason, "llm_rate_limited") || strings.Contains(reason, "llm_timeout") || strings.Contains(reason, "llm_unavailable") {
+			return true
+		}
+	}
+	return false
 }

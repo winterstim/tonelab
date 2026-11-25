@@ -56,3 +56,23 @@ func TestPortSendReachesAListener(t *testing.T) {
 		t.Fatal("nothing reached the listener")
 	}
 }
+
+func TestVirtualPortRetainsEndpointIDsAfterReopen(t *testing.T) {
+	openIDs := func() [2]int32 {
+		t.Helper()
+		port, err := Open("Tonelab stable endpoint test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer port.Close()
+		ids, err := port.endpointIDs()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ids
+	}
+	first, second := openIDs(), openIDs()
+	if first != second || first[0] == first[1] || first[0] == 0 || first[1] == 0 {
+		t.Fatalf("endpoint IDs before and after reopening: %v, %v", first, second)
+	}
+}

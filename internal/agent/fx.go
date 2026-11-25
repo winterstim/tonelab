@@ -210,15 +210,20 @@ func (t *Tools) listFX(args json.RawMessage) Result {
 	if !ok {
 		return invalidArguments("track_id must be a positive integer")
 	}
-	chain, stale, refused := t.chain(track)
-	if refused != nil {
-		return *refused
+	source, ok := t.daw.(fxer)
+	if !ok {
+		return failure("not_supported", "This DAW backend cannot enumerate effects.")
 	}
+	chain, err := source.FXChain(track, readTimeout)
+	if err != nil {
+		return t.domainFailureFor("", err)
+	}
+
 	summary := make([]FXSummary, 0, len(chain))
 	for _, fx := range chain {
 		summary = append(summary, FXSummary{FX: fx.Number, Name: fx.Name, ParamCount: len(fx.Params)})
 	}
-	return Result{Value: FXList{FX: summary, Note: noteIf(stale)}}
+	return Result{Value: FXList{FX: summary}}
 }
 
 // findParams matches query words against parameter and effect names. It is
@@ -344,7 +349,7 @@ func (t *Tools) getFXParam(args json.RawMessage) Result {
 	}
 	value, err := t.daw.(fxer).ReadFXParam(track, fx.Number, param.Number, readTimeout)
 	if err != nil {
-		return failure("value_unknown", fmt.Sprintf("The DAW has not reported %q on %q yet.", param.Name, fx.Name))
+		return failure("value_unknown", fmt.Sprintf("The DAW has not reported %q on %q: %v", param.Name, fx.Name, err))
 	}
 	return Result{Value: ReadFX{track, fx.Number, fx.Name, param.Number, param.Name, value}}
 }
@@ -364,7 +369,7 @@ func (t *Tools) setFXParam(ctx context.Context, args json.RawMessage) Result {
 		}}
 	}
 	source := t.daw.(fxer)
-	if err := source.SetFXParam(track, fx.Number, param.Number, value); err != nil {
+	if err := t.WriteFX(ctx, track, fx.Number, param.Number, param.Name, value); err != nil {
 		return t.domainFailureFor(param.Name, err)
 	}
 	applied := AppliedFX{Track: track, FX: fx.Number, FXName: fx.Name, Param: param.Number, Name: param.Name, Requested: value}

@@ -142,10 +142,10 @@ func AssertStateContract(t *testing.T, client daw.Client) {
 	})
 	const timeout = 3 * time.Second
 	tracks, err := state.Tracks(timeout)
-	if err != nil || len(tracks) < 2 {
+	if err != nil || len(tracks) < 3 {
 		t.Fatalf("tracks: %v, %v", tracks, err)
 	}
-	chain, err := state.FXChain(tracks[0].Number, timeout)
+	chain, err := state.FXChain(tracks[1].Number, timeout)
 	if err != nil || len(chain) == 0 || len(chain[0].Params) == 0 {
 		t.Fatalf("chain: %v, %v", chain, err)
 	}
@@ -153,7 +153,7 @@ func AssertStateContract(t *testing.T, client daw.Client) {
 	if fx.Name == "" || param.Name == "" {
 		t.Fatal("effect and parameter must have names")
 	}
-	track := tracks[0].Number
+	track := tracks[1].Number
 	original, err := state.ReadParam(track, "volume", timeout)
 	if err != nil {
 		t.Fatal(err)

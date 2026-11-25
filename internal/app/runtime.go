@@ -65,7 +65,7 @@ func assemble(settings config.Config, configPath string, traceOutput io.Writer) 
 		return nil, err
 	}
 
-	llm := agent.Config{BaseURL: settings.LLM.BaseURL, APIKey: settings.LLM.APIKey, Model: settings.LLM.Model, Prices: settings.Prices}
+	llm := agent.Config{BaseURL: settings.LLM.BaseURL, APIKey: settings.LLM.APIKey, Model: settings.LLM.Model, Prices: settings.Prices, Mode: settings.Agent.Mode}
 	tools := agent.NewTools(client)
 	live := agent.NewOrchestrator(llm, tools)
 	// A separate agent whose changing tools are disarmed, so a preview
@@ -113,7 +113,7 @@ func (r *Runtime) MCPServer() *mcp.Server {
 		Version: version.Version,
 		Status: func() mcpserver.Status {
 			status, _ := r.Agent.GetDAWStatus()
-			return mcpserver.Status{Connected: status.Connected, Detail: status.Detail}
+			return mcpserver.Status{Connected: status.Connected, Detail: status.Detail, VersionInfo: status.VersionInfo}
 		},
 	})
 }

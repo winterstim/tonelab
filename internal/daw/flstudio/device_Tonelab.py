@@ -11,6 +11,7 @@ import json
 import device
 import channels
 import general
+import ui
 import mixer
 import plugins
 import transport
@@ -44,12 +45,15 @@ def reply(request, body):
 def handle(request):
     op = request.get("op")
     if op == "ping":
-        return {"ok": True, "version": general.getVersion()}
+        return {"ok": True, "fl_version": ui.getVersion(5), "scripting_api": general.getVersion()}
     if op == "tracks":
-        return {"tracks": [{"n": t, "name": mixer.getTrackName(t)} for t in range(1, mixer.trackCount())]}
+        return {"tracks": [{"n": t, "name": "Master" if t == 0 else mixer.getTrackName(t)} for t in range(mixer.trackCount() - 1)]}
     if op == "undo":
-        general.undo()
+        # undo() toggles the last step (a second call redoes it); undoUp() walks back through history.
+        general.undoUp()
         return {"ok": True}
+    if op == "transport_state":
+        return {"playing": bool(transport.isPlaying()), "position": float(transport.getSongPos())}
     if op == "play":
         transport.start()
         return {"ok": True}
@@ -57,9 +61,11 @@ def handle(request):
         transport.stop()
         return {"ok": True}
     track = int(request.get("track", -1))
-    if track < 0 or track >= mixer.trackCount():
+    if track < 0 or track >= mixer.trackCount() - 1:
         return {"error": "no such track"}
     if op == "get":
+        if request.get("name") == "volume_db":
+            return {"value": float(mixer.getTrackVolume(track, 1))}
         getter = GET.get(request.get("name"))
         if getter is None:
             return {"error": "no such parameter"}
@@ -74,9 +80,19 @@ def handle(request):
         getter = getattr(mixer, "getRouteToLevel", None)
         if getter is None:
             return {"error": "send read-back requires scripting API v36"}
-        return {"value": getter(track, int(request["to"]))}
+        destination = int(request["to"])
+        routed = bool(mixer.getRouteSendActive(track, destination))
+        return {"routed": routed, "value": getter(track, destination) if routed else 0.0}
     if op == "route":
-        mixer.setRouteToLevel(track, int(request.get("to")), float(request.get("value")))
+        destination = int(request["to"])
+        if not mixer.getRouteSendActive(track, destination):
+            mixer.setRouteTo(track, destination, True)
+            mixer.afterRoutingChanged()
+        mixer.setRouteToLevel(track, destination, float(request["value"]))
+        return {"ok": True}
+    if op == "routeremove":
+        mixer.setRouteTo(track, int(request["to"]), False)
+        mixer.afterRoutingChanged()
         return {"ok": True}
     if op == "fx":
         # Names and counts only. A wrapped third-party plugin reports

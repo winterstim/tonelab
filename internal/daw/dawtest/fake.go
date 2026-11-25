@@ -36,13 +36,17 @@ type Param struct {
 }
 
 type Fake struct {
-	mu      sync.Mutex
-	session Session
-	history []Session
-	undos   int
-	playing bool
-	seen    time.Time
+	mu               sync.Mutex
+	session          Session
+	history          []Session
+	undoDepth        int
+	groupSnapshotted bool
+	undos            int
+	playing          bool
+	seen             time.Time
 }
+
+var _ daw.UndoGrouper = (*Fake)(nil)
 
 //go:embed default.json
 var defaultSession []byte
@@ -88,7 +92,34 @@ func (f *Fake) delay(timeout time.Duration) error {
 }
 func (f *Fake) reply() { _ = f.delay(time.Second) }
 
+// BeginUndoGroup collapses subsequent writes into a single undo step until
+// the matching EndUndoGroup call.
+func (f *Fake) BeginUndoGroup(_ string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.undoDepth++
+}
+
+// EndUndoGroup closes the active undo group so future writes snapshot normally.
+func (f *Fake) EndUndoGroup() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.undoDepth > 0 {
+		f.undoDepth--
+		if f.undoDepth == 0 {
+			f.groupSnapshotted = false
+		}
+	}
+}
+
 func (f *Fake) snapshot() {
+	if f.undoDepth > 0 {
+		if f.groupSnapshotted {
+			f.seen = time.Now()
+			return
+		}
+		f.groupSnapshotted = true
+	}
 	b, _ := json.Marshal(f.session)
 	var s Session
 	_ = json.Unmarshal(b, &s)
@@ -241,9 +272,10 @@ func (f *Fake) Tracks(timeout time.Duration) ([]daw.Track, error) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	out := make([]daw.Track, len(f.session.Tracks))
+	out := make([]daw.Track, len(f.session.Tracks)+1)
+	out[0] = daw.Track{Number: 0, Name: "Master"}
 	for i, t := range f.session.Tracks {
-		out[i] = daw.Track{Number: i + 1, Name: t.Name}
+		out[i+1] = daw.Track{Number: i + 1, Name: t.Name}
 	}
 	return out, nil
 }
@@ -379,20 +411,69 @@ func (f *Fake) Snapshot() map[string]any {
 }
 
 func (f *Fake) ReadTrackSendVolume(track, destination int, timeout time.Duration) (float64, error) {
+	state, err := f.ReadSendState(track, destination, timeout)
+	return state.Value, err
+}
+
+func (f *Fake) RemoveSend(track, destination int) error {
 	if destination < 1 {
-		return 0, daw.ErrInvalidSend
+		return daw.ErrInvalidSend
+	}
+	f.reply()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	source, err := f.track(track)
+	if err != nil {
+		return err
+	}
+	if _, err = f.track(destination); err != nil {
+		return err
+	}
+	f.snapshot()
+	delete(source.Sends, strconv.Itoa(destination))
+	return nil
+}
+
+func (f *Fake) ReadSendState(track, destination int, timeout time.Duration) (daw.SendState, error) {
+	if destination < 1 {
+		return daw.SendState{}, daw.ErrInvalidSend
 	}
 	if err := f.delay(timeout); err != nil {
-		return 0, err
+		return daw.SendState{}, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	source, err := f.track(track)
 	if err != nil {
-		return 0, err
+		return daw.SendState{}, err
 	}
 	if _, err = f.track(destination); err != nil {
+		return daw.SendState{}, err
+	}
+	value, routed := source.Sends[strconv.Itoa(destination)]
+	return daw.SendState{Routed: routed, Value: value}, nil
+}
+
+func (f *Fake) VersionInfo(timeout time.Duration) (daw.VersionInfo, error) {
+	if err := f.delay(timeout); err != nil {
+		return daw.VersionInfo{}, err
+	}
+	return daw.VersionInfo{FLVersion: "Simulated FL Studio", ScriptingAPI: 45}, nil
+}
+
+func (f *Fake) TransportState(timeout time.Duration) (daw.TransportState, error) {
+	if err := f.delay(timeout); err != nil {
+		return daw.TransportState{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return daw.TransportState{Playing: f.playing}, nil
+}
+
+func (f *Fake) ReadVolumeDB(track int, timeout time.Duration) (float64, error) {
+	v, err := f.ReadParam(track, "volume", timeout)
+	if err != nil {
 		return 0, err
 	}
-	return source.Sends[strconv.Itoa(destination)], nil
+	return daw.VolumeDB(v.(float64)), nil
 }

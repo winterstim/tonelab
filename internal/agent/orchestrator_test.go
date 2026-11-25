@@ -619,3 +619,75 @@ func TestHTTPFailure_RateLimit(t *testing.T) {
 		t.Fatalf("plain 429 = %+v", plain)
 	}
 }
+
+func TestCodeModeExecutesRunScriptWithFakeLLM(t *testing.T) {
+	backend := newFakeDAW()
+	backend.values["volume"] = 0.25
+	server := llmtest.New(t,
+		llmtest.Turn{ToolCalls: []llmtest.ToolCall{{
+			ID:   "call_script",
+			Name: "run_script",
+			Arguments: `{"script":"const tracks = daw.listTracks(); const vocals = tracks.find(t => t.name === 'Vocals'); daw.setParam(vocals.number, 'volume', 0.25); return { track: vocals.number };"}`,
+		}}},
+		llmtest.Turn{Content: "Turned Vocals volume down to 0.25."},
+	)
+	orchestrator := agent.NewOrchestrator(
+		agent.Config{BaseURL: server.BaseURL(), APIKey: "test-key", Model: "test-model", Mode: agent.ModeCode},
+		agent.NewTools(backend),
+	)
+
+	response := orchestrator.Send("turn vocals down to 25%")
+
+	if response.Error != nil {
+		t.Fatalf("expected success, got %+v", response.Error)
+	}
+	if len(server.Requests()) != 2 {
+		t.Fatalf("expected 2 LLM calls, got %d", len(server.Requests()))
+	}
+	sentTools := server.Requests()[0].Tools
+	if len(sentTools) != 1 || sentTools[0].Function.Name != "run_script" {
+		t.Fatalf("expected only run_script tool in code mode, got %+v", sentTools)
+	}
+	if !strings.Contains(sentTools[0].Function.Description, "daw") || !strings.Contains(sentTools[0].Function.Description, "setParam") {
+		t.Errorf("run_script description missing generated daw API declaration: %q", sentTools[0].Function.Description)
+	}
+	if response.DAWCalls != 2 {
+		t.Fatalf("expected 2 DAWCalls (listTracks + setParam), got %d", response.DAWCalls)
+	}
+	if len(response.Steps) != 1 || response.Steps[0].Tool != "run_script" || response.Steps[0].DAWCalls != 2 {
+		t.Fatalf("unexpected steps: %+v", response.Steps)
+	}
+	if len(response.Changed) != 1 || response.Changed[0].Track != 2 || response.Changed[0].Param != "volume" || response.Changed[0].Confirmed != 0.25 {
+		t.Fatalf("expected confirmed change on track 2 volume, got %+v", response.Changed)
+	}
+	if len(backend.setCalls) != 1 || backend.setCalls[0].track != 2 || backend.setCalls[0].value != 0.25 {
+		t.Fatalf("unexpected backend setCalls: %+v", backend.setCalls)
+	}
+}
+
+func TestCodeModePreviewDoesNotMutateDAW(t *testing.T) {
+	backend := newFakeDAW()
+	server := llmtest.New(t,
+		llmtest.Turn{ToolCalls: []llmtest.ToolCall{{
+			ID:        "call_script",
+			Name:      "run_script",
+			Arguments: `{"script":"daw.setParam(1, 'volume', 0.4);"}`,
+		}}},
+		llmtest.Turn{Content: "Would set track 1 volume to 0.4."},
+	)
+	orchestrator := agent.NewOrchestrator(
+		agent.Config{BaseURL: server.BaseURL(), Model: "test", Mode: agent.ModeCode},
+		agent.NewPreviewTools(backend),
+	)
+
+	response := orchestrator.Send("set track 1 to 40%")
+	if response.Error != nil {
+		t.Fatalf("expected success, got %+v", response.Error)
+	}
+	if len(backend.setCalls) != 0 {
+		t.Fatalf("preview mode touched DAW: %+v", backend.setCalls)
+	}
+	if len(response.Plan) != 1 || response.Plan[0].Tool != "run_script" {
+		t.Fatalf("expected planned run_script call, got %+v", response.Plan)
+	}
+}

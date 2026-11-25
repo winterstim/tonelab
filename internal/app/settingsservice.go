@@ -135,6 +135,8 @@ func (s *SettingsService) Save(incoming Settings, apiKey, searchKey string) (Set
 			BaseURL:  strings.TrimSpace(incoming.SearchURL),
 			APIKey:   existing.Search.APIKey,
 		},
+		Agent:  existing.Agent,
+		Prices: existing.Prices,
 	}
 	if incoming.DropAPIKey {
 		updated.LLM.APIKey = ""
@@ -167,7 +169,7 @@ func (s *SettingsService) Save(incoming Settings, apiKey, searchKey string) (Set
 	// The endpoint applies immediately, because a user correcting a key
 	// should find out at once whether that was the problem.
 	if s.agent != nil {
-		llm := agent.Config{BaseURL: updated.LLM.BaseURL, APIKey: updated.LLM.APIKey, Model: updated.LLM.Model, Prices: updated.Prices}
+		llm := agent.Config{BaseURL: updated.LLM.BaseURL, APIKey: updated.LLM.APIKey, Model: updated.LLM.Model, Prices: updated.Prices, Mode: updated.Agent.Mode}
 		s.agent.Reconfigure(llm)
 		s.previews.Reconfigure(llm)
 	}

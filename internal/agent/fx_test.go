@@ -170,6 +170,7 @@ func TestFindParamsOnAnEmptyTrack(t *testing.T) {
 // A set is reported from the DAW's echo, as the plugin rounded it.
 func TestSetFXParamReportsWhatTheDAWSays(t *testing.T) {
 	backend := newFakeFXDAW()
+	backend.fxValues[fxKey(1, 1, 2)] = 0.5
 	tools := agent.NewTools(backend)
 
 	result := call(t, tools, "set_fx_param", `{"track_id": 1, "fx_id": 1, "param_id": 2, "value": 0.777}`)
@@ -223,7 +224,6 @@ func TestFXChainIsNotWalkedPerCall(t *testing.T) {
 	backend := newFakeFXDAW()
 	tools := agent.NewTools(backend)
 
-	call(t, tools, "list_fx", `{"track_id": 1}`)
 	call(t, tools, "find_params", `{"track_id": 1, "query": "gain"}`)
 	call(t, tools, "set_fx_param", `{"track_id": 1, "fx_id": 1, "param_id": 1, "value": 0.5}`)
 

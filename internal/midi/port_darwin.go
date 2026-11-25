@@ -8,6 +8,14 @@ package midi
 #include <stdlib.h>
 #include <stdint.h>
 
+static OSStatus tonelabSetEndpointID(MIDIEndpointRef endpoint, SInt32 id) {
+    return MIDIObjectSetIntegerProperty(endpoint, kMIDIPropertyUniqueID, id);
+}
+
+static OSStatus tonelabEndpointID(MIDIEndpointRef endpoint, SInt32 *id) {
+    return MIDIObjectGetIntegerProperty(endpoint, kMIDIPropertyUniqueID, id);
+}
+
 extern void tonelabMIDIRead(MIDIPacketList *list, void *ref, void *src);
 
 static OSStatus tonelabOpen(const char *name, MIDIClientRef *client, MIDIEndpointRef *source, MIDIEndpointRef *dest, uintptr_t ref) {
@@ -15,7 +23,12 @@ static OSStatus tonelabOpen(const char *name, MIDIClientRef *client, MIDIEndpoin
 	OSStatus status = MIDIClientCreate(cfname, NULL, NULL, client);
 	if (status == noErr) status = MIDISourceCreate(*client, cfname, source);
 	if (status == noErr) status = MIDIDestinationCreate(*client, cfname, (MIDIReadProc)tonelabMIDIRead, (void *)ref, dest);
-	CFRelease(cfname);
+    if (status != noErr) {
+        if (*dest) MIDIEndpointDispose(*dest);
+        if (*source) MIDIEndpointDispose(*source);
+        if (*client) MIDIClientDispose(*client);
+    }
+    CFRelease(cfname);
 	return status;
 }
 
@@ -101,6 +114,8 @@ import "C"
 
 import (
 	"fmt"
+	"hash/fnv"
+	"log"
 	"runtime/cgo"
 	"sync"
 	"unsafe"
@@ -130,6 +145,17 @@ func Open(name string) (*Port, error) {
 		p.handle.Delete()
 		return nil, fmt.Errorf("midi: could not create virtual port %q: status %d", name, int(status))
 	}
+	// Stable endpoint identities let hosts resolve their saved MIDI bindings
+	// after this process exits and recreates its virtual endpoints.
+	for i, endpoint := range []C.MIDIEndpointRef{p.source, p.dest} {
+		hash := fnv.New32a()
+		_, _ = hash.Write([]byte("com.tonelab.midi/" + name))
+		id := C.SInt32(int32(0x50000000 | (hash.Sum32() & 0x0FFFFFFE) | uint32(i)))
+		if status := C.tonelabSetEndpointID(endpoint, id); status != C.noErr {
+			log.Printf("midi: stable endpoint ID %d unavailable for %q (status %d); using the CoreMIDI-assigned ID", id, name, int(status))
+		}
+	}
+
 	return p, nil
 }
 
@@ -220,4 +246,17 @@ func tonelabMIDILoopBytes(ref C.uintptr_t, bytes *C.uchar, count C.int) {
 		default:
 		}
 	}
+}
+
+// endpointIDs reads the actual IDs assigned by CoreMIDI.
+func (p *Port) endpointIDs() ([2]int32, error) {
+	var ids [2]int32
+	for i, endpoint := range []C.MIDIEndpointRef{p.source, p.dest} {
+		var id C.SInt32
+		if status := C.tonelabEndpointID(endpoint, &id); status != C.noErr {
+			return ids, fmt.Errorf("midi: read endpoint ID: status %d", int(status))
+		}
+		ids[i] = int32(id)
+	}
+	return ids, nil
 }

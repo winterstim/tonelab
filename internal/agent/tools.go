@@ -50,6 +50,8 @@ type Tool struct {
 	Effect Effect `json:"-"`
 	// Web marks a tool that reaches outside this machine.
 	Web bool `json:"-"`
+	// ReturnType documents the JS return type for Code Mode declarations.
+	ReturnType string `json:"-"`
 }
 
 // Effect is what a call does to the project.
@@ -120,6 +122,7 @@ type reader interface {
 // resolve against whatever the backend reports, so a DAW with a different set
 // needs no change here.
 type Tools struct {
+	journal  undoJournal
 	chainsMu sync.Mutex
 	chains   *ChainCache
 	searchMu sync.Mutex
@@ -270,7 +273,40 @@ func (t *Tools) Call(name string, args json.RawMessage) Result {
 	return t.CallContext(context.Background(), name, args)
 }
 
-func (t *Tools) CallContext(ctx context.Context, name string, args json.RawMessage) (result Result) {
+func (t *Tools) CallContext(ctx context.Context, name string, args json.RawMessage) Result {
+	return t.runWithSpan(ctx, name, args, func(ctx context.Context) Result {
+		switch name {
+		case "get_send_level", "set_send_level", "remove_send":
+			return t.sendLevel(ctx, name, args)
+		case "get_param":
+			return t.getParam(args)
+		case "set_param":
+			return t.setParam(ctx, args)
+		case "list_tracks":
+			return t.listTracks()
+		case "undo":
+			return t.undo(ctx)
+		case "list_fx":
+			return t.listFX(args)
+		case "find_params":
+			return t.findParams(args)
+		case "get_fx_param":
+			return t.getFXParam(args)
+		case "set_fx_param":
+			return t.setFXParam(ctx, args)
+		case "search":
+			return t.searchWeb(args)
+		case "fetch_page":
+			return t.fetchPage(args)
+		case "run_script":
+			return t.RunScript(ctx, args)
+		default:
+			return failure("unknown_tool", fmt.Sprintf("There is no tool called %q.", name))
+		}
+	})
+}
+
+func (t *Tools) runWithSpan(ctx context.Context, name string, args json.RawMessage, fn func(context.Context) Result) (result Result) {
 	ctx, span := otel.Tracer("tonelab/agent").Start(ctx, "tool.call")
 	// Report field names, not potentially sensitive argument values.
 	var fields map[string]json.RawMessage
@@ -291,32 +327,7 @@ func (t *Tools) CallContext(ctx context.Context, name string, args json.RawMessa
 		span.SetAttributes(attribute.String("tool.status", status))
 		span.End()
 	}()
-	switch name {
-	case "get_send_level", "set_send_level":
-		return t.sendLevel(ctx, name, args)
-	case "get_param":
-		return t.getParam(args)
-	case "set_param":
-		return t.setParam(ctx, args)
-	case "list_tracks":
-		return t.listTracks()
-	case "undo":
-		return t.undo()
-	case "list_fx":
-		return t.listFX(args)
-	case "find_params":
-		return t.findParams(args)
-	case "get_fx_param":
-		return t.getFXParam(args)
-	case "set_fx_param":
-		return t.setFXParam(ctx, args)
-	case "search":
-		return t.searchWeb(args)
-	case "fetch_page":
-		return t.fetchPage(args)
-	default:
-		return failure("unknown_tool", fmt.Sprintf("There is no tool called %q.", name))
-	}
+	return fn(ctx)
 }
 
 // Planned is what a changing tool returns in preview: what it would do, said
@@ -337,7 +348,17 @@ type Reverted struct {
 // left to the caller: which parameters to check depends on what was done, and
 // guessing here would mean keeping state this layer has no other reason to
 // hold.
-func (t *Tools) undo() Result {
+func (t *Tools) undo(ctx context.Context) Result {
+	if !t.dryRun {
+		if result, ok := t.undoRecorded(ctx); ok {
+			return result
+		}
+		_, live := t.daw.(*daw.FLStudio)
+		session, _ := ctx.Value(undoSessionKey{}).(*UndoSession)
+		if live || session != nil {
+			return failure("nothing_to_undo", "Tonelab has no recorded changes to undo.")
+		}
+	}
 	source, ok := t.daw.(reverser)
 	if !ok {
 		return failure("not_supported", "This DAW backend cannot undo.")
@@ -367,7 +388,7 @@ func (t *Tools) listTracks() Result {
 
 	tracks, err := source.Tracks(listTimeout)
 	if err != nil {
-		return failure("daw_command_failed", "Could not read the project's tracks from the DAW.")
+		return failure("daw_command_failed", "Could not read the project's tracks from the DAW: "+err.Error())
 	}
 	for i := range tracks {
 		tracks[i].Name = asName(tracks[i].Name)
@@ -444,6 +465,7 @@ type Applied struct {
 	// DAW does not report this parameter, which is not a failure but is
 	// something the model must not present as confirmation.
 	Confirmed any    `json:"confirmed,omitempty"`
+	ReadBack  any    `json:"read_back,omitempty"`
 	Note      string `json:"note,omitempty"`
 }
 
@@ -494,9 +516,10 @@ type getArgs struct {
 }
 
 type setArgs struct {
-	TrackID   any     `json:"track_id"`
-	ParamName *string `json:"param_name"`
-	Value     any     `json:"value"`
+	DB        *float64 `json:"db"`
+	TrackID   any      `json:"track_id"`
+	ParamName *string  `json:"param_name"`
+	Value     any      `json:"value"`
 }
 
 // What counts as on and off when a model spells a switch as a word. Listed
@@ -625,9 +648,9 @@ func (t *Tools) setParam(ctx context.Context, args json.RawMessage) Result {
 	// can say what was wanted. A model reading "value must be a number or
 	// true/false" has to guess which, and each guess is another slow round
 	// trip against the DAW's user.
-	value, failure := t.coerce(*decoded.ParamName, decoded.Value)
-	if failure != nil {
-		return *failure
+	value, refused := t.coerce(*decoded.ParamName, decoded.Value)
+	if refused != nil {
+		return *refused
 	}
 
 	if t.dryRun {
@@ -641,14 +664,44 @@ func (t *Tools) setParam(ctx context.Context, args json.RawMessage) Result {
 		}}
 	}
 
-	if err := t.daw.SetParam(track, *decoded.ParamName, value); err != nil {
-		return t.domainFailureFor(*decoded.ParamName, err)
+	name := *decoded.ParamName
+	var old any
+	var readErr error
+	if source, ok := t.daw.(reader); ok {
+		old, readErr = source.ReadParam(track, name, readTimeout)
+	}
+	var writeErr error
+	if decoded.DB != nil && name == "volume" {
+		if old == nil || readErr != nil {
+			return failure("value_unknown", "Could not read the prior fader position before setting volume in dB.")
+		}
+		position, wrote, err := daw.SetVolumeDB(t.daw, track, *decoded.DB)
+		if !wrote && err != nil {
+			return t.domainFailureFor(name, err)
+		}
+		value, writeErr = position, err
+	} else if err := t.daw.SetParam(track, name, value); err != nil {
+		return t.domainFailureFor(name, err)
+	}
+
+	if readErr == nil && old != nil && old != value {
+		t.recordWrite(ctx, undoEntry{Track: track, Param: name, Value: old, restore: func(ctx context.Context) bool {
+			if err := t.daw.SetParam(track, name, old); err != nil {
+				return false
+			}
+			return t.confirm(ctx, track, name, old).Confirmed == old
+		}})
 	}
 
 	// Confirmed rather than assumed. The command left over a socket that
 	// guarantees nothing, and the model reports to a user on the strength of
 	// what we return here, so "sent" and "done" must not be the same word.
-	return Result{Value: t.confirm(ctx, track, *decoded.ParamName, value)}
+	applied := t.confirm(ctx, track, name, value)
+	if writeErr != nil {
+		applied.Confirmed = nil
+		applied.Note = writeErr.Error()
+	}
+	return Result{Value: applied}
 }
 
 // domainFailureFor maps the DAW layer's sentinels onto codes, each a different
@@ -680,9 +733,9 @@ func domainFailure(err error) Result {
 		// Silence from a DAW that reports only changes is also what a
 		// track that does not exist sounds like, so the model is pointed
 		// at the one tool that can tell the two apart.
-		return failure("value_unknown", "The DAW has not reported that value. If the track might not exist, list_tracks shows which do.")
+		return failure("value_unknown", "The DAW has not reported that value: "+err.Error())
 	default:
-		return failure("daw_command_failed", "The DAW did not accept the command.")
+		return failure("daw_command_failed", "The DAW did not accept the command: "+err.Error())
 	}
 }
 

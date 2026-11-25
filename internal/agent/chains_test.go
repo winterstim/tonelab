@@ -76,7 +76,7 @@ func TestWriteWaitsForTheWalkAndUsesTheCurrentChain(t *testing.T) {
 	tools := agent.NewTools(backend)
 	tools.ShareChains(agent.NewChainCache(store))
 
-	call(t, tools, "list_fx", `{"track_id": 1}`)
+	call(t, tools, "find_params", `{"track_id": 1, "query":"reverb"}`)
 	// The reverb the store remembers is gone; the write must find that
 	// out from the DAW rather than send fx 3 anything.
 	result := call(t, tools, "set_fx_param", `{"track_id": 1, "fx_id": 3, "param_id": 2, "value": 0.5}`)
@@ -102,7 +102,7 @@ func TestStoredChainSurvivesAFailedWalkForReadsOnly(t *testing.T) {
 	tools := agent.NewTools(newRefusingFXDAW(backend))
 	tools.ShareChains(agent.NewChainCache(store))
 
-	if result := call(t, tools, "list_fx", `{"track_id": 1}`); result.Error != nil {
+	if result := call(t, tools, "find_params", `{"track_id": 1, "query":"reverb"}`); result.Error != nil {
 		t.Fatalf("a read may still use the store, got %+v", result.Error)
 	}
 	time.Sleep(50 * time.Millisecond)
@@ -123,8 +123,8 @@ func TestPreviewAndLiveToolsShareOneWalk(t *testing.T) {
 	preview := agent.NewPreviewTools(backend)
 	preview.ShareChains(cache)
 
-	call(t, preview, "list_fx", `{"track_id": 1}`)
-	call(t, live, "list_fx", `{"track_id": 1}`)
+	call(t, preview, "find_params", `{"track_id": 1, "query":"reverb"}`)
+	call(t, live, "find_params", `{"track_id": 1, "query":"reverb"}`)
 	if backend.walks.Load() != 1 {
 		t.Fatalf("expected one walk across both, got %d", backend.walks.Load())
 	}
@@ -147,4 +147,17 @@ func newRefusingFXDAW(f *fakeFXDAW) *refusingFXDAW { return &refusingFXDAW{f} }
 
 func (r *refusingFXDAW) FXChain(track int, timeout time.Duration) ([]daw.FX, error) {
 	return nil, daw.ErrValueUnknown
+}
+
+func TestListFXNeverReturnsStoredPlugins(t *testing.T) {
+	backend := newFakeFXDAW()
+	tools := agent.NewTools(backend)
+	tools.ShareChains(agent.NewChainCache(&fakeStore{known: lastSession()}))
+	for _, count := range []int{2, 0} {
+		backend.chains[1] = backend.chains[1][:count]
+		result := call(t, tools, "list_fx", `{"track_id":1}`)
+		if result.Error != nil || len(result.Value.(agent.FXList).FX) != count {
+			t.Fatalf("expected %d live plugins: %+v", count, result)
+		}
+	}
 }

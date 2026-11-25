@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/winterstim/tonelab/internal/agent"
@@ -53,11 +54,18 @@ type Search struct {
 	BaseURL  string `json:"base_url,omitempty"`
 }
 
+// Agent configures how the agent exposes DAW operations to the model.
+type Agent struct {
+	// Mode is "tools" (default when empty) or "code".
+	Mode string `json:"mode,omitempty"`
+}
+
 type Config struct {
 	LLM    LLM                    `json:"llm"`
 	DAW    DAW                    `json:"daw"`
 	UI     UI                     `json:"ui"`
 	Search Search                 `json:"search"`
+	Agent  Agent                  `json:"agent,omitempty"`
 	Prices map[string]agent.Price `json:"prices,omitempty"`
 }
 
@@ -123,6 +131,12 @@ func Load(path string) (Config, error) {
 	if loaded.DAW.Backend == "" || loaded.DAW.Backend == "reaper" || loaded.DAW.Backend == "ableton" {
 		loaded.DAW.Backend = "flstudio"
 	}
+	// Settings written by the hosted edition name its own search service,
+	// which this build no longer has. Turn search off rather than refuse to
+	// start: the DAW tools do not need it.
+	if loaded.Search.Provider != "" && !slices.Contains(search.Providers(), loaded.Search.Provider) {
+		loaded.Search = Search{}
+	}
 	if err := loaded.validate(); err != nil {
 		return Config{}, fmt.Errorf("config: %s: %w", path, err)
 	}
@@ -166,6 +180,8 @@ func (c Config) validate() error {
 		return errors.New("llm.model is required, the model name the endpoint expects")
 	case c.UI.Theme != "" && c.UI.Theme != "light" && c.UI.Theme != "dark" && c.UI.Theme != "system":
 		return fmt.Errorf("ui.theme %q is not one of: light, dark, system", c.UI.Theme)
+	case c.Agent.Mode != "" && c.Agent.Mode != agent.ModeTools && c.Agent.Mode != agent.ModeCode:
+		return fmt.Errorf("agent.mode %q is not one of: %s, %s", c.Agent.Mode, agent.ModeTools, agent.ModeCode)
 	}
 	for model, price := range c.Prices {
 		if price.Input < 0 || price.Cached < 0 || price.Output < 0 {

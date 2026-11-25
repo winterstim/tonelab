@@ -218,3 +218,36 @@ func TestSaveLeavesNoStrayFile(t *testing.T) {
 		t.Fatalf("expected only the config file, got %d entries", len(entries))
 	}
 }
+
+func TestLoadDropsRemovedSearchProvider(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	body := `{"llm":{"base_url":"http://localhost:11434/v1","model":"m"},"daw":{"backend":"reaper"},"search":{"provider":"tonelab","base_url":"https://example.invalid"}}`
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := config.Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got.Search.Provider != "" || got.DAW.Backend != "flstudio" {
+		t.Fatalf("got search %q backend %q", got.Search.Provider, got.DAW.Backend)
+	}
+}
+
+func TestAgentModeValidation(t *testing.T) {
+	for _, mode := range []string{"", "tools", "code"} {
+		path := write(t, `{"llm":{"base_url":"u","model":"m"},"daw":{"backend":"flstudio"},"agent":{"mode":"`+mode+`"}}`)
+		loaded, err := config.Load(path)
+		if err != nil {
+			t.Fatalf("mode %q failed: %v", mode, err)
+		}
+		if loaded.Agent.Mode != mode {
+			t.Fatalf("expected mode %q, got %q", mode, loaded.Agent.Mode)
+		}
+	}
+
+	badPath := write(t, `{"llm":{"base_url":"u","model":"m"},"daw":{"backend":"flstudio"},"agent":{"mode":"magic"}}`)
+	if _, err := config.Load(badPath); err == nil || !strings.Contains(err.Error(), "agent.mode") {
+		t.Fatalf("expected agent.mode error, got %v", err)
+	}
+}

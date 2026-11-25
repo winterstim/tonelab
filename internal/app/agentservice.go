@@ -66,6 +66,7 @@ type AgentError struct {
 }
 
 type DAWStatus struct {
+	daw.VersionInfo
 	Connected bool
 	// Detail says why, since "not connected" alone leaves a user with
 	// nothing to act on.
@@ -426,6 +427,17 @@ func (a *AgentService) GetDAWStatus() (DAWStatus, error) {
 		return DAWStatus{Detail: "This DAW backend cannot report whether it is connected."}, nil
 	}
 
+	const setup = "FL is not connected to the Tonelab port. In FL: Options > MIDI Settings > Rescan devices, then enable Tonelab on port 10 (input and output)."
+	if source, ok := a.liveness.(interface {
+		VersionInfo(time.Duration) (daw.VersionInfo, error)
+	}); ok {
+		info, err := source.VersionInfo(probeTimeout)
+		if err != nil {
+			return DAWStatus{Detail: setup + " " + err.Error()}, nil
+		}
+		return DAWStatus{Connected: true, Detail: "The DAW answered.", VersionInfo: info}, nil
+	}
+
 	// Recent feedback is proof enough, and costs nothing.
 	if lastSeen := a.liveness.LastSeen(); !lastSeen.IsZero() && time.Since(lastSeen) <= dawSilenceLimit {
 		return DAWStatus{Connected: true, Detail: "Receiving feedback from the DAW."}, nil
@@ -435,7 +447,7 @@ func (a *AgentService) GetDAWStatus() (DAWStatus, error) {
 	if a.liveness.Probe(probeTimeout) {
 		return DAWStatus{Connected: true, Detail: "The DAW answered."}, nil
 	}
-	return DAWStatus{Detail: "The DAW did not answer. Check it is running and set up for Tonelab as the README describes; a project with no tracks yet cannot answer either."}, nil
+	return DAWStatus{Detail: setup}, nil
 }
 
 // orchestratorBrain adapts the agent package to this boundary, keeping the

@@ -1,7 +1,11 @@
 // Package daw provides a DAW-neutral interface for normalized controls.
 package daw
 
-import "errors"
+import (
+	"encoding/json"
+	"errors"
+	"math"
+)
 
 // Separate sentinels because the agent recovers from each differently, and
 // the tools layer maps them onto structured codes.
@@ -35,6 +39,13 @@ type Sender interface {
 	Send(address string, args ...any) error
 }
 
+// UndoGrouper is an optional capability for backends that can collapse a
+// sequence of writes into a single undo entry.
+type UndoGrouper interface {
+	BeginUndoGroup(label string)
+	EndUndoGroup()
+}
+
 // Track is a track as the DAW describes it, which is what lets a user say
 // "the vocals" instead of a number they would have to look up.
 type Track struct {
@@ -60,4 +71,31 @@ type FXParam struct {
 	// something it did not ask for, so it is told which is which.
 	Kind  string `json:"kind,omitempty"`
 	Steps int    `json:"steps,omitempty"`
+}
+
+// SendState describes both the route switch and its normalized level.
+type SendState struct {
+	Routed bool    `json:"routed"`
+	Value  float64 `json:"value"`
+}
+
+type VersionInfo struct {
+	FLVersion    string `json:"fl_version,omitempty"`
+	ScriptingAPI int    `json:"scripting_api,omitempty"`
+}
+
+type TransportState struct {
+	Playing  bool    `json:"playing"`
+	Position float64 `json:"position"`
+}
+
+// MarshalJSON adds the level in decibels, worked out from the fader curve
+// since FL reports sends only as a normalized level. It is labelled an
+// estimate so a reader does not take it for a value FL measured.
+func (s SendState) MarshalJSON() ([]byte, error) {
+	out := map[string]any{"routed": s.Routed, "value": s.Value}
+	if s.Routed && s.Value > 0 {
+		out["db_estimate"] = math.Round(VolumeDB(s.Value)*100) / 100
+	}
+	return json.Marshal(out)
 }

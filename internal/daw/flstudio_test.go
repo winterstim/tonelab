@@ -1,12 +1,16 @@
 package daw_test
 
 import (
+	"context"
 	"encoding/json"
+	"math"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/winterstim/tonelab/internal/agent"
 	"github.com/winterstim/tonelab/internal/daw"
 	"github.com/winterstim/tonelab/internal/daw/dawtest"
 	"github.com/winterstim/tonelab/internal/midi"
@@ -18,15 +22,16 @@ import (
 // a read straight after the set can still show the old value), and
 // answers volume at once. Effects sit in numbered slots with gaps.
 type fakeFL struct {
-	routes map[[2]int]float64
-	mu     sync.Mutex
-	in     chan []byte
-	tracks []string
-	volume []float64
-	pan    []float64
-	mute   []bool
-	solo   []bool
-	slots  map[int]map[int]fakeFLPlugin
+	playing bool
+	routes  map[[2]int]float64
+	mu      sync.Mutex
+	in      chan []byte
+	tracks  []string
+	volume  []float64
+	pan     []float64
+	mute    []bool
+	solo    []bool
+	slots   map[int]map[int]fakeFLPlugin
 	// generators are instruments in the channel rack, keyed by channel,
 	// each routed to a mixer track.
 	generators map[int]fakeFLGenerator
@@ -151,20 +156,24 @@ func (f *fakeFL) handle(r map[string]any) map[string]any {
 	num := func(k string) int { v, _ := r[k].(float64); return int(v) }
 	switch r["op"] {
 	case "ping":
-		return map[string]any{"ok": true, "version": 45}
+		return map[string]any{"ok": true, "fl_version": "FL Studio test protocol", "scripting_api": 45}
 	case "tracks":
 		var list []map[string]any
-		for i := 1; i < len(f.tracks); i++ {
+		for i := 0; i < len(f.tracks); i++ {
 			list = append(list, map[string]any{"n": i, "name": f.tracks[i]})
 		}
 		return map[string]any{"tracks": list}
+	case "play", "stop":
+		f.playing = r["op"] == "play"
+		return map[string]any{"ok": true}
+	case "transport_state":
+		return map[string]any{"playing": f.playing, "position": 0.0}
+
 	case "undo":
 		if len(f.undo) > 0 {
 			f.undo[len(f.undo)-1]()
 			f.undo = f.undo[:len(f.undo)-1]
 		}
-		return map[string]any{"ok": true}
-	case "play", "stop":
 		return map[string]any{"ok": true}
 	}
 	track := num("track")
@@ -174,6 +183,8 @@ func (f *fakeFL) handle(r map[string]any) map[string]any {
 	switch r["op"] {
 	case "get":
 		switch r["name"] {
+		case "volume_db":
+			return map[string]any{"value": daw.VolumeDB(f.volume[track]) + .048792839}
 		case "volume":
 			return map[string]any{"value": f.volume[track]}
 		case "pan":
@@ -204,7 +215,11 @@ func (f *fakeFL) handle(r map[string]any) map[string]any {
 		return map[string]any{"ok": true}
 	case "routeget":
 		to := int(r["to"].(float64))
-		return map[string]any{"value": f.routes[[2]int{track, to}]}
+		value, routed := f.routes[[2]int{track, to}]
+		return map[string]any{"value": value, "routed": routed}
+	case "routeremove":
+		delete(f.routes, [2]int{track, int(r["to"].(float64))})
+		return map[string]any{"ok": true}
 	case "route":
 		to := int(r["to"].(float64))
 		key := [2]int{track, to}
@@ -285,11 +300,23 @@ func TestFLStudioMeetsTheClientContract(t *testing.T) {
 	dawtest.AssertStateContract(t, fl)
 }
 
-func TestFLStudioTracksSkipTheMaster(t *testing.T) {
+func TestTrackListContract(t *testing.T) {
 	fl, _ := newFL(t)
-	tracks, err := fl.Tracks(time.Second)
-	if err != nil || len(tracks) != 3 || tracks[0].Number != 1 || tracks[0].Name != "Insert 1" {
-		t.Fatalf("got %v, %v", tracks, err)
+	type trackLister interface {
+		Tracks(time.Duration) ([]daw.Track, error)
+	}
+	for name, b := range map[string]trackLister{"FL protocol": fl, "session fake": dawtest.NewFake()} {
+		t.Run(name, func(t *testing.T) {
+			tracks, err := b.Tracks(time.Second)
+			if err != nil || len(tracks) < 2 || tracks[0] != (daw.Track{Number: 0, Name: "Master"}) {
+				t.Fatalf("tracks: %v, %v", tracks, err)
+			}
+			for i, track := range tracks {
+				if track.Number != i || track.Name == "" {
+					t.Fatalf("unexpected track: %+v", track)
+				}
+			}
+		})
 	}
 }
 
@@ -414,7 +441,7 @@ func TestFLStudioSpeaksASCIIOnly(t *testing.T) {
 	// The fake panics on an eight-bit byte; the request carrying a name
 	// would be the set, which never carries one, so check the encoder itself.
 	tracks, err := fl.Tracks(time.Second)
-	if err != nil || tracks[0].Name != "Größe" {
+	if err != nil || tracks[1].Name != "Größe" {
 		t.Fatalf("a non-ASCII name must survive the seven-bit channel, got %v, %v", tracks, err)
 	}
 	if !strings.Contains(string(daw.MustASCII(t, map[string]any{"name": "Größe"})), "\\u00f6") {
@@ -430,5 +457,195 @@ func TestFLSendLevelReadBack(t *testing.T) {
 	got, err := fl.ReadTrackSendVolume(1, 2, time.Second)
 	if err != nil || got != .35 {
 		t.Fatalf("route level = %v, %v", got, err)
+	}
+}
+
+func TestMixerJournalContract(t *testing.T) {
+	fl, _ := newFL(t)
+	for name, backend := range map[string]daw.Client{"FL protocol": fl, "session fake": dawtest.NewFake()} {
+		t.Run(name, func(t *testing.T) {
+			tools := agent.NewTools(backend)
+			call := func(name, args string) any {
+				t.Helper()
+				r := tools.Call(name, json.RawMessage(args))
+				if r.Error != nil {
+					t.Fatalf("%s: %+v", name, r.Error)
+				}
+				return r.Value
+			}
+			const pan = `{"track_id":1,"param_name":"pan"}`
+			const volume = `{"track_id":1,"param_name":"volume"}`
+			initialPan := call("get_param", pan)
+			initialVolume := call("get_param", volume)
+			call("set_param", `{"track_id":1,"param_name":"pan","value":0.25}`)
+			call("set_param", `{"track_id":1,"param_name":"volume","value":0.2}`)
+			if got := call("undo", "{}").(map[string]any)["confirmed"]; got != true {
+				t.Fatalf("volume undo: %v", got)
+			}
+			if got := call("get_param", volume); got != initialVolume {
+				t.Fatalf("volume: %v", got)
+			}
+			if got := call("get_param", pan); got != 0.25 {
+				t.Fatalf("pan reverted prematurely: %v", got)
+			}
+			if got := call("undo", "{}").(map[string]any)["confirmed"]; got != true {
+				t.Fatalf("pan undo: %v", got)
+			}
+			if got := call("get_param", pan); got != initialPan {
+				t.Fatalf("pan: %v", got)
+			}
+		})
+	}
+}
+
+func TestSendAndPluginJournalContract(t *testing.T) {
+	fl, _ := newFL(t)
+	for name, backend := range map[string]daw.Client{"FL protocol": fl, "session fake": dawtest.NewFake()} {
+		t.Run(name, func(t *testing.T) {
+			tools := agent.NewTools(backend)
+			owner, other := new(agent.UndoSession), new(agent.UndoSession)
+			base := owner.Context(context.Background())
+			group := agent.ScriptWrites(base, "script")
+			call := func(ctx context.Context, name, args string) agent.Result {
+				t.Helper()
+				r := tools.CallContext(ctx, name, json.RawMessage(args))
+				if r.Error != nil {
+					t.Fatalf("%s: %+v", name, r.Error)
+				}
+				return r
+			}
+			const send = `{"track_id":1,"destination":2}`
+			const fx = `{"track_id":1,"fx_id":1,"param_id":1}`
+			beforeSend := call(base, "get_send_level", send).Value
+			beforeFX := call(base, "get_fx_param", fx).Value
+			call(group, "set_send_level", `{"track_id":1,"destination":2,"db":-6}`)
+			call(group, "set_fx_param", `{"track_id":1,"fx_id":1,"param_id":1,"value":0.19}`)
+			if r := tools.CallContext(other.Context(context.Background()), "undo", json.RawMessage("{}")); r.Error == nil {
+				t.Fatal("other session could undo")
+			}
+			if got := call(base, "undo", "{}").Value.(map[string]any)["confirmed"]; got != true {
+				t.Fatalf("undo: %v", got)
+			}
+			if got := call(base, "get_send_level", send).Value; got != beforeSend {
+				t.Fatalf("send: %v", got)
+			}
+			if got := call(base, "get_fx_param", fx).Value; !reflect.DeepEqual(got, beforeFX) {
+				t.Fatalf("fx: %v, want %v", got, beforeFX)
+			}
+		})
+	}
+}
+
+func TestSendRoutingContract(t *testing.T) {
+	fl, _ := newFL(t)
+	type routing interface {
+		ReadSendState(int, int, time.Duration) (daw.SendState, error)
+		SetTrackSendVolume(int, int, float64) error
+		RemoveSend(int, int) error
+	}
+	for name, b := range map[string]routing{"FL protocol": fl, "session fake": dawtest.NewFake()} {
+		t.Run(name, func(t *testing.T) {
+			check := func(want daw.SendState) {
+				t.Helper()
+				got, err := b.ReadSendState(2, 1, time.Second)
+				if err != nil || got != want {
+					t.Fatalf("got %+v, %v; want %+v", got, err, want)
+				}
+			}
+			check(daw.SendState{})
+			if err := b.SetTrackSendVolume(2, 1, .5); err != nil {
+				t.Fatal(err)
+			}
+			check(daw.SendState{Routed: true, Value: .5})
+			if err := b.RemoveSend(2, 1); err != nil {
+				t.Fatal(err)
+			}
+			check(daw.SendState{})
+		})
+	}
+}
+
+func TestVolumeCalibrationContract(t *testing.T) {
+	fl, _ := newFL(t)
+	type mixer interface {
+		SetTrackVolume(int, float64) error
+		ReadParam(int, string, time.Duration) (any, error)
+	}
+	for name, b := range map[string]mixer{"FL protocol": fl, "session fake": dawtest.NewFake()} {
+		t.Run(name, func(t *testing.T) {
+			for db, want := range map[float64]float64{-6: .6, 0: .8, 5.6: 1, -7: .568} {
+				value, err := daw.VolumeFromDB(db)
+				if err != nil || math.Abs(value-want) > 1e-6 {
+					t.Fatalf("conversion at %v: %v, %v", db, value, err)
+				}
+				if err := b.SetTrackVolume(1, value); err != nil {
+					t.Fatal(err)
+				}
+				got, err := b.ReadParam(1, "volume", time.Second)
+				if err != nil || math.Abs(daw.VolumeDB(got.(float64))-db) > 1e-6 {
+					t.Fatalf("read %v, %v", got, err)
+				}
+			}
+		})
+	}
+}
+
+func TestVersionReportContract(t *testing.T) {
+	fl, _ := newFL(t)
+	type versionSource interface {
+		VersionInfo(time.Duration) (daw.VersionInfo, error)
+	}
+	for name, b := range map[string]versionSource{"FL protocol": fl, "session fake": dawtest.NewFake()} {
+		t.Run(name, func(t *testing.T) {
+			got, err := b.VersionInfo(time.Second)
+			if err != nil || got.FLVersion == "" || got.ScriptingAPI != 45 {
+				t.Fatalf("version: %+v, %v", got, err)
+			}
+		})
+	}
+}
+
+func TestTransportStateContract(t *testing.T) {
+	fl, _ := newFL(t)
+	type transport interface {
+		Play() error
+		Stop() error
+		TransportState(time.Duration) (daw.TransportState, error)
+	}
+	for name, b := range map[string]transport{"FL protocol": fl, "session fake": dawtest.NewFake()} {
+		t.Run(name, func(t *testing.T) {
+			for _, playing := range []bool{true, false} {
+				action := b.Stop
+				if playing {
+					action = b.Play
+				}
+				if err := action(); err != nil {
+					t.Fatal(err)
+				}
+				state, err := b.TransportState(time.Second)
+				if err != nil || state.Playing != playing {
+					t.Fatalf("transport: %+v, %v", state, err)
+				}
+			}
+		})
+	}
+}
+
+func TestNativeDBWriteContract(t *testing.T) {
+	fl, _ := newFL(t)
+	for name, b := range map[string]daw.Client{"FL protocol": fl, "session fake": dawtest.NewFake()} {
+		t.Run(name, func(t *testing.T) {
+			tools := agent.NewTools(b)
+			result := tools.Call("set_param", json.RawMessage(`{"track_id":1,"param_name":"volume","value":0.6,"db":-6}`))
+			if result.Error != nil || result.Value.(agent.Applied).Confirmed == nil {
+				t.Fatalf("write: %+v", result)
+			}
+			db, err := b.(interface {
+				ReadVolumeDB(int, time.Duration) (float64, error)
+			}).ReadVolumeDB(1, time.Second)
+			if err != nil || math.Abs(db+6) > .01 {
+				t.Fatalf("actual: %v dB, %v", db, err)
+			}
+		})
 	}
 }

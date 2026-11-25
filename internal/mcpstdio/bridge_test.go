@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -79,7 +80,7 @@ func TestTheHostIsServedThroughTheWindow(t *testing.T) {
 	defer stop()
 	client := host(t, newBridge(dir))
 
-	if init := client.InitializeResult(); init.Instructions != agent.Instructions {
+	if init := client.InitializeResult(); !strings.Contains(init.Instructions, "list_tracks") || strings.Contains(init.Instructions, "find_params") {
 		t.Fatal("the host must get the agent's rules through the bridge too")
 	}
 	result := call(t, client, "set_param", map[string]any{"track_id": 1, "param_name": "volume", "value": 0.5})
