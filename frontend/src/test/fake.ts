@@ -11,13 +11,10 @@ import type {
     ConversationSummary,
     DAWStatus,
     HostSetup,
-    HostedStatus,
     JournalEntry,
     PlannedCall,
     Settings,
     SettingsResult,
-    SignInState,
-    Update,
 } from "../../bindings/github.com/winterstim/tonelab/internal/app/models";
 
 type Thread = Conversation & { Messages: ChatMessage[] };
@@ -42,14 +39,10 @@ export const world = {
     searchKey: "",
     saves: [] as { settings: Settings; apiKey: string; searchKey: string }[],
     daw: { Connected: true, Detail: "Feedback seen 1s ago" } as DAWStatus,
-    hosted: null as unknown as HostedStatus,
-    signIn: null as unknown as SignInState,
     next: {} as Scripted,
     stopped: 0,
     undone: 0,
     plan: null as PlannedCall[] | null,
-    opened: [] as string[],
-    update: { Current: "v0.1.0", Latest: "v0.1.0", Available: false, Error: "" } as Update,
     // Which MCP hosts are on this machine, and which have Tonelab added.
     hosts: {} as Record<string, boolean>,
 };
@@ -66,43 +59,24 @@ export function reset() {
         Model: "bonsai-tonelab:latest",
         APIKeySet: false,
         DropAPIKey: false,
-        DAWBackend: "reaper",
-        DAWHost: "127.0.0.1",
-        DAWPort: 8000,
-        DAWFeedback: 9000,
-        DAWAvailable: ["reaper", "ableton"],
+        DAWBackend: "flstudio",
+        DAWAvailable: ["flstudio"],
         PreviewByDefault: false,
         Theme: "system",
         SearchProvider: "",
         SearchURL: "",
         SearchKeySet: false,
         DropSearchKey: false,
-        SearchAvailable: ["brave", "searxng", "tonelab"],
+        SearchAvailable: ["brave", "searxng"],
     };
     world.apiKey = "";
     world.searchKey = "";
     world.saves = [];
     world.daw = { Connected: true, Detail: "Feedback seen 1s ago" };
-    world.hosted = {
-        URL: "https://api.tonelab.dev",
-        SignedIn: false,
-        Email: "",
-        Plan: "",
-        Active: false,
-        Reason: "",
-        Month: { used: 0, limit: 0, resets_at: "" },
-        Day: { used: 0, limit: 0, resets_at: "" },
-        Searches: { used: 0, limit: 0, resets_at: "" },
-        Models: ["tonelab"],
-        Error: "",
-    };
-    world.signIn = { Running: false, Done: false, UserCode: "", VerifyURL: "", Error: "" };
     world.next = {};
     world.stopped = 0;
     world.undone = 0;
     world.plan = null;
-    world.opened = [];
-    world.update = { Current: "v0.1.0", Latest: "v0.1.0", Available: false, Error: "" };
     world.hosts = {};
 }
 
@@ -176,7 +150,7 @@ export const AgentService = {
         await tick();
         const thread = current();
         if (!world.plan) {
-            return { Message: "", Conversation: thread.ID, Steps: null, Plan: null, Changed: null, Error: { Code: "no_plan", Message: "There is no plan to apply.", Usage: null } };
+            return { Message: "", Conversation: thread.ID, Steps: null, Plan: null, Changed: null, Error: { Code: "no_plan", Message: "There is no plan to apply." } };
         }
         world.plan = null;
         const response: AgentResponse = { Message: "Applied.", Conversation: thread.ID, Steps: null, Plan: null, Changed: world.next.changed ?? null, Error: null };
@@ -254,18 +228,15 @@ export const SettingsService = {
         await tick();
         world.saves.push({ settings: incoming, apiKey, searchKey });
         if (incoming.BaseURL.trim() === "") {
-            return { Saved: false, RestartNeeded: false, Message: "", Error: { Code: "invalid_settings", Message: "The endpoint cannot be empty.", Usage: null } };
+            return { Saved: false, RestartNeeded: false, Message: "", Error: { Code: "invalid_settings", Message: "The endpoint cannot be empty." } };
         }
-        const restart = incoming.DAWBackend !== world.settings.DAWBackend
-            || incoming.DAWHost !== world.settings.DAWHost
-            || incoming.DAWPort !== world.settings.DAWPort
-            || incoming.DAWFeedback !== world.settings.DAWFeedback;
+        const restart = incoming.DAWBackend !== world.settings.DAWBackend;
         world.settings = { ...world.settings, ...incoming };
         if (incoming.DropAPIKey) world.apiKey = "";
         if (apiKey !== "") world.apiKey = apiKey;
         if (incoming.DropSearchKey) world.searchKey = "";
         if (searchKey !== "") world.searchKey = searchKey;
-        if (world.searchKey === "" && world.settings.SearchProvider !== "" && world.settings.SearchProvider !== "tonelab" && !world.settings.SearchURL) {
+        if (world.searchKey === "" && world.settings.SearchProvider !== "" && !world.settings.SearchURL) {
             world.settings.SearchProvider = "";
         }
         return {
@@ -274,40 +245,6 @@ export const SettingsService = {
             Message: restart ? "Saved. The DAW settings apply after a restart." : "Saved.",
             Error: null,
         };
-    },
-};
-
-export const HostedService = {
-    async Status(): Promise<HostedStatus> {
-        await tick();
-        return { ...world.hosted };
-    },
-    async SignIn(): Promise<SignInState> {
-        await tick();
-        if (world.signIn.Error) return { ...world.signIn };
-        world.signIn = { Running: true, Done: false, UserCode: "ABCD-EFGH", VerifyURL: "https://tonelab.dev/device", Error: "" };
-        return { ...world.signIn };
-    },
-    async State(): Promise<SignInState> {
-        await tick();
-        return { ...world.signIn };
-    },
-    async Cancel(): Promise<void> {
-        await tick();
-        world.signIn = { Running: false, Done: false, UserCode: "", VerifyURL: "", Error: "" };
-    },
-    async OpenSite(path: string): Promise<void> {
-        await tick();
-        world.opened.push(path);
-    },
-    async CheckUpdate(): Promise<Update> {
-        await tick();
-        return { ...world.update };
-    },
-    async SignOut(): Promise<HostedStatus> {
-        await tick();
-        world.hosted = { ...world.hosted, SignedIn: false, Email: "", Plan: "", Active: false, Reason: "" };
-        return { ...world.hosted };
     },
 };
 

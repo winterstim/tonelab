@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { ArrowUp, Square, Undo2 } from "lucide-react";
 import { AgentService, type AgentError, type AgentResponse, type ParamChange, type PlannedCall } from "@/services";
-import { isQuotaRefusal, QuotaCard } from "@/components/QuotaCard";
 import { useStore } from "@/store";
 import { cn } from "@/lib/utils";
 import { explain, format } from "@/lib/format";
@@ -21,7 +20,6 @@ interface Item {
     tone: Tone;
     changed?: ParamChange[] | null;
     plan?: PlannedCall[] | null;
-    quota?: AgentError;
 }
 
 // An empty screen is the one place with room for a sentence rather than
@@ -43,14 +41,11 @@ function greet(): string {
 
 let keys = 0;
 
-// A refusal for want of quota becomes a card with the reset time; any
-// other failure is a line saying what to do next.
 function problem(error: AgentError): Item {
-    if (isQuotaRefusal(error)) return { key: ++keys, from: "tonelab", text: "", tone: "problem", quota: error };
     return { key: ++keys, from: "tonelab", text: explain(error.Code, error.Message), tone: "problem" };
 }
 
-export function ChatView({ active, onAccount }: { active: boolean; onAccount: () => void }) {
+export function ChatView({ active }: { active: boolean }) {
     const { settings, thread, generation, refreshConversations } = useStore();
     // The thread lives in the backend; what is drawn is that thread plus
     // whatever this view has added since the store last handed one over
@@ -180,7 +175,7 @@ export function ChatView({ active, onAccount }: { active: boolean; onAccount: ()
                             <MessageScrollerContent className="mx-auto w-full max-w-3xl gap-6 py-4">
                                 {items.map((item) => (
                                     <MessageScrollerItem key={item.key} messageId={String(item.key)} scrollAnchor={item.from === "you"}>
-                                        <Row item={item} onApply={() => applyPlan(item.key)} onAccount={onAccount} />
+                                        <Row item={item} onApply={() => applyPlan(item.key)} />
                                     </MessageScrollerItem>
                                 ))}
                             </MessageScrollerContent>
@@ -241,14 +236,12 @@ function Quiet({ className, ...props }: React.ComponentProps<"button">) {
     );
 }
 
-function Row({ item, onApply, onAccount }: { item: Item; onApply: () => void; onAccount: () => void }) {
+function Row({ item, onApply }: { item: Item; onApply: () => void }) {
     const you = item.from === "you";
     return (
         <Message align={you ? "end" : "start"} className="rise text-[14.5px]">
             <MessageContent>
-                {item.quota ? (
-                    <QuotaCard error={item.quota} onAccount={onAccount} />
-                ) : you ? (
+                {you ? (
                     <Bubble align="end" className="max-w-[70%]">
                         <BubbleContent className="whitespace-pre-wrap rounded-[20px_20px_7px_20px] px-4 py-2.5 text-[14.5px] shadow-lift">{item.text}</BubbleContent>
                     </Bubble>

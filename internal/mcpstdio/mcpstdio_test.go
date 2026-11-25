@@ -16,7 +16,7 @@ func TestFirstRunStartsOnTheTemplate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first run must start: %v", err)
 	}
-	if settings.DAW.Backend == "" || settings.DeviceID == "" {
+	if settings.DAW.Backend != "flstudio" {
 		t.Fatalf("started without a DAW or a device id: %+v", settings.DAW)
 	}
 	if _, err := os.Stat(path); err != nil {

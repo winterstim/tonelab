@@ -6,7 +6,7 @@ import { Group, Hint } from "@/views/SettingsView";
 
 // Tonelab's tools inside Claude, Codex or Cursor, whose own model then
 // drives the DAW. One press writes each host's entry; the host's own
-// model and plan are used, so nothing here needs a key or a subscription.
+// model and plan are used, so MCP uses the host’s model.
 export function HostsBlock() {
     const [setups, setSetups] = useState<HostSetup[] | null>(null);
     const [busy, setBusy] = useState(false);

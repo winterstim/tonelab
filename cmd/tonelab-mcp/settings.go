@@ -5,14 +5,11 @@ import (
 	"fmt"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
-	"time"
 
 	"golang.org/x/term"
 
 	"github.com/winterstim/tonelab/internal/app"
-	"github.com/winterstim/tonelab/internal/browser"
 	"github.com/winterstim/tonelab/internal/config"
 )
 
@@ -28,21 +25,9 @@ type field struct {
 }
 
 var fields = []field{
-	{name: "daw", help: "which DAW",
-		get: func(s app.Settings) string { return s.DAWBackend },
-		set: func(s *app.Settings, v string) error { s.DAWBackend = v; return nil }},
-	{name: "host", help: "where the DAW listens for OSC",
-		get: func(s app.Settings) string { return s.DAWHost },
-		set: func(s *app.Settings, v string) error { s.DAWHost = v; return nil }},
-	{name: "port", help: "the DAW's OSC port",
-		get: func(s app.Settings) string { return strconv.Itoa(s.DAWPort) },
-		set: func(s *app.Settings, v string) error { return setInt(&s.DAWPort, v) }},
-	{name: "feedback", help: "the port the DAW answers on",
-		get: func(s app.Settings) string { return strconv.Itoa(s.DAWFeedback) },
-		set: func(s *app.Settings, v string) error { return setInt(&s.DAWFeedback, v) }},
 	// Search is set with what the provider needs in one go, since a
 	// provider saved without its key or address is saved as off.
-	{name: "search", help: "brave (asks for its key), searxng <url>, tonelab (see login), or off",
+	{name: "search", help: "brave (asks for its key), searxng <url>, or off",
 		get: func(s app.Settings) string { return orOff(s.SearchProvider) }},
 	{name: "search_key", help: "the search provider's key; off removes it and turns search off", secret: true,
 		get: func(s app.Settings) string {
@@ -137,8 +122,6 @@ func setSearch(current *app.Settings, values []string) string {
 	case "off":
 		current.SearchProvider, current.SearchURL = "", ""
 		return ""
-	case "tonelab":
-		fail(errors.New("search through Tonelab comes with signing in: tonelab-mcp login"))
 	case "searxng":
 		if len(values) < 2 {
 			fail(errors.New("searxng needs its address: tonelab-mcp set search searxng http://localhost:8080"))
@@ -173,47 +156,9 @@ func readSecret(name string) string {
 	return strings.TrimSpace(string(secret))
 }
 
-func setInt(target *int, value string) error {
-	n, err := strconv.Atoi(value)
-	if err != nil || n < 1 || n > 65535 {
-		return errors.New("a port is a number from 1 to 65535")
-	}
-	*target = n
-	return nil
-}
-
 func orOff(value string) string {
 	if value == "" {
 		return "off"
 	}
 	return value
-}
-
-// login signs in to Tonelab for web search on a plan. The DAW tools need
-// no account; this is only for search without a key of one's own.
-func login(path string) {
-	if _, _, err := config.LoadOrTemplate(path); err != nil {
-		fail(err)
-	}
-	hosted := app.NewHostedService(path, nil, nil, nil, browser.Open)
-	state, _ := hosted.SignIn("")
-	if state.Error != "" {
-		fail(errors.New(state.Error))
-	}
-	fmt.Printf("Open %s\nand check the code is %s.\n", state.VerifyURL, state.UserCode)
-	for state.Running {
-		time.Sleep(2 * time.Second)
-		state, _ = hosted.State()
-	}
-	if !state.Done {
-		fail(errors.New(orOff(state.Error)))
-	}
-	fmt.Println("Signed in. Web search goes through your Tonelab plan from the next start.")
-}
-
-func logout(path string) {
-	if _, err := app.NewHostedService(path, nil, nil, nil, nil).SignOut(); err != nil {
-		fail(err)
-	}
-	fmt.Println("Signed out.")
 }

@@ -1,4 +1,4 @@
-//go:build llm && (reaper || ableton || flstudio)
+//go:build llm && flstudio
 
 package agent_test
 
@@ -20,7 +20,7 @@ func TestModelFindsAndSetsAnEffectParameter(t *testing.T) {
 	llm := liveConfig(t)
 
 	client := liveDAW(t)
-	reaper := client.(interface {
+	fxClient := client.(interface {
 		FXChain(int, time.Duration) ([]daw.FX, error)
 		ReadFXParam(int, int, int, time.Duration) (float64, error)
 		ConfirmFXParam(int, int, int, time.Duration) (float64, error)
@@ -31,7 +31,7 @@ func TestModelFindsAndSetsAnEffectParameter(t *testing.T) {
 	var chain []daw.FX
 	track := 0
 	for candidate := 1; candidate <= 4 && track == 0; candidate++ {
-		found, err := reaper.FXChain(candidate, 5*time.Second)
+		found, err := fxClient.FXChain(candidate, 5*time.Second)
 		if err == nil && len(found) > 0 && len(found[len(found)-1].Params) > 1 {
 			chain, track = found, candidate
 		}
@@ -48,7 +48,7 @@ func TestModelFindsAndSetsAnEffectParameter(t *testing.T) {
 	if len(target.Params) > 1 {
 		param = target.Params[1]
 	}
-	before, _ := reaper.ReadFXParam(track, target.Number, param.Number, time.Second)
+	before, _ := fxClient.ReadFXParam(track, target.Number, param.Number, time.Second)
 
 	orchestrator := agent.NewOrchestrator(
 		agent.Config{BaseURL: llm.BaseURL, APIKey: llm.APIKey, Model: llm.Model},
@@ -75,9 +75,9 @@ func TestModelFindsAndSetsAnEffectParameter(t *testing.T) {
 		t.Error("the model was expected to search rather than guess indices")
 	}
 
-	after, err := reaper.ConfirmFXParam(track, target.Number, param.Number, 2*time.Second)
+	after, err := fxClient.ConfirmFXParam(track, target.Number, param.Number, 2*time.Second)
 	if err != nil {
-		after, err = reaper.ReadFXParam(track, target.Number, param.Number, 2*time.Second)
+		after, err = fxClient.ReadFXParam(track, target.Number, param.Number, 2*time.Second)
 	}
 	if err != nil {
 		t.Fatalf("the DAW never reported the parameter: %v", err)

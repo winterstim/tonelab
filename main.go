@@ -56,7 +56,7 @@ func main() {
 	if err := mcplocal.Release(context.Background(), dir); err != nil {
 		log.Printf("[tonelab] %v", err)
 	}
-	runtime, err := app.Assemble(settings, configPath, func(url string) error { return desktop.Browser.OpenURL(url) })
+	runtime, err := app.Assemble(settings, configPath)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -74,7 +74,6 @@ func main() {
 		Services: []application.Service{
 			application.NewService(agentService),
 			application.NewService(settingsService),
-			application.NewService(runtime.Hosted),
 			application.NewService(app.NewMCPService(executable(), mcpinstall.System())),
 		},
 		Assets: application.AssetOptions{

@@ -69,15 +69,11 @@ var commands = []command{
 	{"/daw", "[name]", "which DAW, or switch to another"},
 	{"/settings", "[name value]", "show settings, or change one"},
 	{"/theme", "[name] [light|dark]", "the look, and which background it sits on"},
-	{"/login", "", "sign in with a Tonelab subscription"},
-	{"/account", "", "the subscription and what is used"},
-	{"/logout", "", "sign out of the subscription"},
 	{"/help", "", "this list"},
 	{"/quit", "", "leave"},
 }
 
 type turnDone struct{ response app.AgentResponse }
-type loginDone struct{ state app.SignInState }
 type statusTick app.DAWStatus
 type clockTick time.Time
 
@@ -173,18 +169,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.KeyMsg:
 		return m.key(msg)
-
-	case loginDone:
-		// Signing in changed the endpoint; the status line reads it.
-		m.settings, _ = config.Load(m.path)
-		if msg.state.Error != "" {
-			return m, m.print(func(int) string { return indent(theme.Error.Render(msg.state.Error)) + "\n" })
-		}
-		if !msg.state.Done {
-			return m, m.print(func(int) string { return indent(theme.Muted.Render("sign-in cancelled")) + "\n" })
-		}
-		account := renderAccount(m.runtime)
-		return m, m.print(func(int) string { return indent(theme.Success.Render("signed in")+"\n"+account) + "\n" })
 
 	case statusTick:
 		m.status = app.DAWStatus(msg)
@@ -399,32 +383,6 @@ func (m model) submit(text string) (tea.Model, tea.Cmd) {
 		}
 		m.repaint()
 		return say(gradient("tonelab") + theme.Muted.Render("  now in "+theme.Name))
-	case "/login":
-		state, _ := m.runtime.Hosted.SignIn("")
-		if state.Error != "" {
-			return say(theme.Error.Render(state.Error))
-		}
-		// The browser leg takes as long as the person does; the answer
-		// arrives as a message so the prompt stays usable meanwhile.
-		wait := func() tea.Msg {
-			for {
-				current, _ := m.runtime.Hosted.State()
-				if !current.Running {
-					return loginDone{current}
-				}
-				time.Sleep(time.Second)
-			}
-		}
-		_, cmd := say(theme.Text.Render("Approve this device in the browser. The code shown there must be"), "", theme.Deep.Render(state.UserCode), "", theme.Muted.Render(state.VerifyURL))
-		return m, tea.Batch(cmd, wait)
-	case "/account":
-		return say(renderAccount(m.runtime))
-	case "/logout":
-		if _, err := m.runtime.Hosted.SignOut(); err != nil {
-			return say(theme.Error.Render(err.Error()))
-		}
-		m.settings, _ = config.Load(m.path)
-		return say(theme.Muted.Render("signed out; the model is the local runtime again"))
 	case "/resume":
 		threads, _ := m.runtime.Agent.Conversations()
 		if len(threads) == 0 {

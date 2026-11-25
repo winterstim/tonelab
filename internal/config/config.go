@@ -4,15 +4,12 @@
 package config
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/winterstim/tonelab/internal/daw"
 	"github.com/winterstim/tonelab/internal/search"
@@ -30,10 +27,7 @@ type LLM struct {
 // DAW is where to reach the DAW, and which backend speaks to it. Held here
 // rather than compiled in, so choosing a DAW stays configuration.
 type DAW struct {
-	Backend      string `json:"backend"`
-	Host         string `json:"host"`
-	Port         int    `json:"port"`
-	FeedbackPort int    `json:"feedback_port"`
+	Backend string `json:"backend"`
 }
 
 // UI holds what the person prefers rather than what the machine requires.
@@ -58,34 +52,11 @@ type Search struct {
 	BaseURL  string `json:"base_url,omitempty"`
 }
 
-// Hosted is a Tonelab subscription, when the person signed in with one.
-// The key is the same one the LLM and search sections then carry; this
-// block is what lets the settings screen tell a subscription from a key
-// the person typed themselves.
-type Hosted struct {
-	URL    string `json:"url,omitempty"`
-	APIKey string `json:"api_key,omitempty"`
-}
-
-// DefaultHostedURL is where "Sign in with Tonelab" goes when the
-// settings do not say otherwise: the origin only, the API version is
-// the hosted package's to know.
-const DefaultHostedURL = "https://api.tonelab.dev"
-
-// DefaultSiteURL is where the window sends a person for anything the
-// app itself does not do: plans, downloads, the account in full.
-const DefaultSiteURL = "https://tonelab.dev"
-
 type Config struct {
 	LLM    LLM    `json:"llm"`
 	DAW    DAW    `json:"daw"`
 	UI     UI     `json:"ui"`
 	Search Search `json:"search"`
-	Hosted Hosted `json:"hosted,omitempty"`
-	// DeviceID names this install to the hosted service, which binds a
-	// key to it. Made once on first load and kept, since a key issued to
-	// one id is refused from another.
-	DeviceID string `json:"device_id,omitempty"`
 }
 
 // String masks the key. The likeliest way to leak a secret is a log line
@@ -99,48 +70,18 @@ func (c Config) String() string {
 	if c.Search.APIKey != "" {
 		searchKey = "set"
 	}
-	return fmt.Sprintf("llm{base_url:%s model:%s api_key:%s} daw{backend:%s %s:%d feedback:%d} search{provider:%q api_key:%s} hosted{signed_in:%v}",
+	return fmt.Sprintf("llm{base_url:%s model:%s api_key:%s} daw{backend:%s} search{provider:%q api_key:%s}",
 		c.LLM.BaseURL, c.LLM.Model, key,
-		c.DAW.Backend, c.DAW.Host, c.DAW.Port, c.DAW.FeedbackPort,
-		c.Search.Provider, searchKey, c.SignedIn())
+		c.DAW.Backend,
+		c.Search.Provider, searchKey)
 }
 
-// LocalLLM is the endpoint the template starts with and what signing out
-// of the subscription falls back to: a local runtime, which needs no
-// account.
 func LocalLLM() LLM {
 	return LLM{BaseURL: "http://localhost:11434/v1", Model: "qwen2.5"}
 }
 
-// AgentConfig is what the agent needs, with the device id only when the
-// endpoint is the subscription.
-func (c Config) AgentConfig() (baseURL, apiKey, model, deviceID string) {
-	if c.SignedIn() {
-		deviceID = c.DeviceID
-	}
-	return c.LLM.BaseURL, c.LLM.APIKey, c.LLM.Model, deviceID
-}
-
-// SignedIn reports whether the model endpoint in use is the subscription.
-// The person's own endpoint stays the first choice: signing in points
-// the LLM section at the service, and editing it away is signing out of
-// using it without losing the key.
-func (c Config) SignedIn() bool {
-	return c.Hosted.APIKey != "" && c.Hosted.URL != "" && strings.HasPrefix(c.LLM.BaseURL, strings.TrimRight(c.Hosted.URL, "/"))
-}
-
-// HostedURL is the service to sign in with.
-func (c Config) HostedURL() string {
-	if c.Hosted.URL != "" {
-		return c.Hosted.URL
-	}
-	return DefaultHostedURL
-}
-
-// SearchConfig is what the search package needs, with the device id the
-// hosted provider sends.
 func (c Config) SearchConfig() search.Config {
-	return search.Config{Provider: c.Search.Provider, APIKey: c.Search.APIKey, BaseURL: c.Search.BaseURL, DeviceID: c.DeviceID}
+	return search.Config{Provider: c.Search.Provider, APIKey: c.Search.APIKey, BaseURL: c.Search.BaseURL}
 }
 
 // Path is where the file lives when the user has not said otherwise.
@@ -177,13 +118,8 @@ func Load(path string) (Config, error) {
 	if err := json.Unmarshal(body, &loaded); err != nil {
 		return Config{}, fmt.Errorf("config: %s is not valid JSON: %w", path, err)
 	}
-	if loaded.DeviceID == "" {
-		// Written back at once rather than on the next save, so the id
-		// the service sees during sign-in is the one that persists.
-		loaded.DeviceID = newDeviceID()
-		if err := Save(path, loaded); err != nil {
-			return Config{}, err
-		}
+	if loaded.DAW.Backend == "" || loaded.DAW.Backend == "reaper" || loaded.DAW.Backend == "ableton" {
+		loaded.DAW.Backend = "flstudio"
 	}
 	if err := loaded.validate(); err != nil {
 		return Config{}, fmt.Errorf("config: %s: %w", path, err)
@@ -218,14 +154,6 @@ func LoadOrTemplate(path string) (settings Config, wrote bool, err error) {
 // written, for other secrets kept beside them.
 func WritePrivate(path string, body []byte) error { return writePrivate(path, body) }
 
-func newDeviceID() string {
-	var raw [16]byte
-	if _, err := rand.Read(raw[:]); err != nil {
-		return fmt.Sprintf("t%d", time.Now().UnixNano())
-	}
-	return hex.EncodeToString(raw[:])
-}
-
 // validate reports the first thing to fix, naming the JSON field rather than
 // the Go one, since the field name is what the user sees.
 func (c Config) validate() error {
@@ -234,14 +162,6 @@ func (c Config) validate() error {
 		return errors.New("llm.base_url is required, for example http://localhost:11434/v1")
 	case c.LLM.Model == "":
 		return errors.New("llm.model is required, the model name the endpoint expects")
-	case c.DAW.Backend == "":
-		return fmt.Errorf("daw.backend is required, one of: %s", strings.Join(daw.Backends(), ", "))
-	case c.DAW.Host == "":
-		return errors.New("daw.host is required, usually 127.0.0.1")
-	case c.DAW.Port == 0:
-		return errors.New("daw.port is required, the port the DAW listens for OSC on")
-	case c.DAW.FeedbackPort == 0:
-		return errors.New("daw.feedback_port is required, the port the DAW sends feedback to")
 	case c.UI.Theme != "" && c.UI.Theme != "light" && c.UI.Theme != "dark" && c.UI.Theme != "system":
 		return fmt.Errorf("ui.theme %q is not one of: light, dark, system", c.UI.Theme)
 	}
@@ -300,7 +220,7 @@ func writeTemplate(path string) error {
 
 	template := Config{
 		LLM: LocalLLM(),
-		DAW: DAW{Backend: "reaper", Host: "127.0.0.1", Port: 8000, FeedbackPort: 9000},
+		DAW: DAW{Backend: "flstudio"},
 		UI:  UI{Theme: "system"},
 	}
 	body, err := json.MarshalIndent(template, "", "  ")

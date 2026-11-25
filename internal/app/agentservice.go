@@ -58,9 +58,6 @@ type ParamChange struct {
 type AgentError struct {
 	Code    string
 	Message string
-	// Usage is set only when the hosted service refused for want of
-	// quota; the chat then shows which window ran out and when it resets.
-	Usage *agent.Usage
 }
 
 type DAWStatus struct {
@@ -417,7 +414,7 @@ func (a *AgentService) History() ([]JournalEntry, error) {
 }
 
 // GetDAWStatus infers connection from recent feedback. Nothing about sending
-// OSC reveals whether anything received it, so hearing from the DAW is the
+// MIDI reveals whether FL Studio received a command, so feedback is the
 // only positive evidence available.
 func (a *AgentService) GetDAWStatus() (DAWStatus, error) {
 	if a.liveness == nil {
@@ -494,7 +491,7 @@ func convert(response agent.Response) AgentResponse {
 
 	converted := AgentResponse{Message: response.Message}
 	if response.Error != nil {
-		converted.Error = &AgentError{Code: response.Error.Code, Message: response.Error.Message, Usage: response.Error.Usage}
+		converted.Error = &AgentError{Code: response.Error.Code, Message: response.Error.Message}
 	}
 
 	// Taken from what the tools confirmed rather than from the model's

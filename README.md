@@ -24,19 +24,16 @@ back what the DAW says the value became.
   exactly as shown, or let the agent get on with it.
 - **Your model, your key, or none.** Any OpenAI-compatible endpoint: a
   hosted API or a local runtime such as Ollama. Keys never leave the
-  backend. Or sign in with Tonelab for a hosted model and web search on a
-  plan, with nothing to set up.
+  backend.
 - **Optional web search** for advice that is not in the project, with
   sources cited.
 - **In Claude, Codex or Cursor too.** The same tools over MCP, driven by
-  that app's own model, with no subscription; see below.
+  that app's own model.
 
 ## Supported DAWs
 
 | DAW | Connection | Tracks | Mixer | Plugins | Undo |
 |---|---|---|---|---|---|
-| REAPER 7 | built-in OSC control surface | yes | volume, pan, mute, solo, sends | discover, read, write | yes |
-| Ableton Live 12 | [AbletonOSC](https://github.com/ideoforms/AbletonOSC) remote script | yes | volume, pan, mute, solo, sends | discover, read, write | mixer only |
 | FL Studio 2026 | controller script Tonelab installs, over a MIDI port | yes | volume, pan, mute, solo, routes | discover, read, write | yes |
 
 Adding a DAW means one backend file behind the same interface; everything
@@ -78,8 +75,7 @@ If you know a route this misses, open an issue.
 
 ## Install
 
-Download the build for your platform from [tonelab.dev/download](https://tonelab.dev/download)
-or from [Releases](https://github.com/winterstim/tonelab/releases).
+Build the macOS app using the instructions below or download it from [Releases](https://github.com/winterstim/tonelab/releases).
 
 **macOS:** the app is not signed with an Apple Developer ID. On first launch
 Control-click the app and choose Open, or after the first refusal open
@@ -87,15 +83,6 @@ System Settings, Privacy & Security, and choose Open Anyway. Once is enough.
 Or: `xattr -d com.apple.quarantine Tonelab.app`.
 
 ## Set up the DAW
-
-**REAPER:** Preferences, Control/OSC/web, Add, OSC. Set the listening port
-to 8000 and the device port to 9000 with host 127.0.0.1. The device port is
-off by default, and without it nothing can be read back.
-
-**Ableton Live:** copy AbletonOSC into
-`~/Music/Ableton/User Library/Remote Scripts/AbletonOSC`, restart Live, and
-pick AbletonOSC as a control surface under Link, Tempo & MIDI. It listens
-on 11000 and answers on 11001; set `port` and `feedback_port` to those.
 
 **FL Studio:** set the backend to `flstudio` and start Tonelab first; it
 creates a MIDI port named Tonelab and puts its controller script under
@@ -137,8 +124,7 @@ then the answer and what the DAW confirmed, in the terminal's own
 scrollback. `/` lists the commands: `/preview`, `/apply`, `/undo`, `/new`,
 `/resume`, `/rename`, `/status`, `/daw`, `/settings` (every setting the
 window has; `/settings <name> <value>` changes one, `/settings key off`
-removes a key; keys are never echoed or recalled), `/login`, `/account`,
-`/logout`, and `/theme` (`fire`, `lagoon`, `emerald`, `white`, `black` or
+removes a key; keys are never echoed or recalled), and `/theme` (`fire`, `lagoon`, `emerald`, `white`, `black` or
 `adaptive`; add `light` or `dark` if the text reads wrong for your
 terminal). Arrows recall earlier commands, `esc` stops a turn, `ctrl+c`
 twice quits. Piped or with `NO_COLOR` set, output is plain text; the exit
@@ -149,9 +135,7 @@ confirm the change.
 
 Tonelab's tools also work inside Claude Desktop, Claude Code, Codex, Cursor
 and any other MCP client: the client's own model then drives the DAW, with
-the same tools, the same read-back from the DAW and the same undo. No
-Tonelab subscription and no model key are involved; the client brings the
-model.
+the same tools, the same read-back from the DAW and the same undo. The MCP client supplies the model.
 
 With the app installed, press **Add to these apps** in Settings. For
 Claude Desktop alone, open the `.mcpb` bundle from the release and Claude
@@ -162,16 +146,12 @@ file) and run:
 tonelab-mcp install                  add Tonelab to every client found here
 tonelab-mcp install codex            or to one: claude-desktop, claude-code, codex, cursor
 tonelab-mcp settings                 which DAW and web search it uses
-tonelab-mcp set daw ableton          change one; set port, feedback, host alike
 tonelab-mcp set search brave         web search with your own key (asked for, not echoed)
-tonelab-mcp login                    or web search on a Tonelab plan
 tonelab-mcp remove                   take Tonelab out again
 ```
 
 `tonelab-cli mcp install` does the same for someone who has the command
-line. A client that was open needs a restart to see the change. REAPER on
-its default ports works with no settings at all; for another DAW, set it up
-as above and choose it with `set daw`.
+line. A client that was open needs a restart to see the change.
 
 Every client asks before a call that changes the project and can let reads
 through; undo is the DAW's own, as in the window. One Tonelab holds the
@@ -185,7 +165,7 @@ window.
 ```json
 {
   "llm":    { "base_url": "https://api.groq.com/openai/v1", "api_key": "...", "model": "openai/gpt-oss-20b" },
-  "daw":    { "backend": "reaper", "host": "127.0.0.1", "port": 8000, "feedback_port": 9000 },
+  "daw":    { "backend": "flstudio" },
   "ui":     { "theme": "system", "preview_by_default": false },
   "search": { "provider": "brave", "api_key": "..." }
 }
@@ -201,8 +181,6 @@ Requires Go 1.26+, Node, and the [Wails v3 CLI](https://v3.wails.io/getting-star
 ```
 wails3 dev                     # run with hot reload
 wails3 build                   # build for this machine
-wails3 task build:windows      # cross-compile for Windows
-wails3 task build:linux        # build for Linux in Docker
 wails3 task darwin:package:dmg # universal macOS app and dmg
 ```
 
@@ -210,10 +188,8 @@ Tests run at three levels. The first needs nothing installed.
 
 ```
 go test ./...                                   # fakes held to the real backends' contract
-go test -tags reaper -count=1 -p 1 ./...        # against a running REAPER
-go test -tags ableton -count=1 ./internal/daw   # against a running Live
 go test -tags flstudio -count=1 ./internal/daw  # against a running FL Studio
-go test -tags "llm reaper" -p 1 ./internal/app  # the whole thing, with a real model
+go test -tags "llm flstudio" -p 1 ./internal/app  # the whole thing, with a real model
 ```
 
 `TONELAB_CONFIG` points the tagged suites at another config file.
@@ -221,20 +197,17 @@ go test -tags "llm reaper" -p 1 ./internal/app  # the whole thing, with a real m
 ## Layout
 
 ```
-internal/osc        OSC transport and listener, DAW-neutral
 internal/daw        DAW command layer: the Client interface and the backends
 internal/agent      tools a model can call, and the loop that calls them
 internal/search     web search providers
 internal/config     the user's settings file
 internal/app        the services the window calls, and the runtime both interfaces stand on
 internal/midi       a MIDI port for DAWs whose scripting has nothing else
-internal/hosted     the client of the Tonelab service: device sign-in, account, releases
 internal/version    the build's version, stamped at link time
 internal/mcpserver  the agent's tools over MCP, for a host that brings its own model
 internal/mcpstdio   how a host starts it: over stdin and stdout, through whoever holds the DAW
 internal/mcplocal   one DAW shared by the window, the command line and every host on the machine
 internal/mcpinstall adding Tonelab to the MCP hosts on this machine
-internal/browser    opening a page in the system's browser
 cmd/tonelab-cli     the command line, a second view on the same backend
 cmd/tonelab-mcp     the MCP server alone, without the window
 frontend/src        the window

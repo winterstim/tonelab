@@ -21,7 +21,6 @@ import (
 	"golang.org/x/term"
 
 	"github.com/winterstim/tonelab/internal/app"
-	"github.com/winterstim/tonelab/internal/browser"
 	"github.com/winterstim/tonelab/internal/config"
 	"github.com/winterstim/tonelab/internal/mcplocal"
 )
@@ -35,7 +34,7 @@ func main() {
 	flag.Parse()
 
 	if *quiet || !*asJSON && flag.NArg() == 0 {
-		// The backend logs OSC and tool traffic to stderr, which would
+		// The backend logs tool traffic to stderr, which would
 		// scribble over an interactive screen.
 		log.SetOutput(io.Discard)
 	}
@@ -73,7 +72,7 @@ func main() {
 	if err := mcplocal.Release(context.Background(), dir); err != nil {
 		fail(err)
 	}
-	runtime, err := app.Assemble(settings, configPath, browser.Open)
+	runtime, err := app.Assemble(settings, configPath)
 	if err != nil {
 		fail(err)
 	}

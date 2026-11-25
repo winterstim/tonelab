@@ -8,8 +8,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { AccountBlock } from "@/views/AccountBlock";
-import { AboutBlock } from "@/views/AboutBlock";
 import { HostsBlock } from "@/views/HostsBlock";
 
 // What the form holds, apart from the two keys, which go out only.
@@ -18,10 +16,6 @@ interface Draft {
     model: string;
     apiKey: string;
     dropApiKey: boolean;
-    dawBackend: string;
-    dawHost: string;
-    dawPort: string;
-    dawFeedback: string;
     searchProvider: string;
     searchURL: string;
     searchKey: string;
@@ -36,10 +30,6 @@ function draftOf(settings: Settings): Draft {
         model: settings.Model,
         apiKey: "",
         dropApiKey: false,
-        dawBackend: settings.DAWBackend,
-        dawHost: settings.DAWHost,
-        dawPort: String(settings.DAWPort),
-        dawFeedback: String(settings.DAWFeedback),
         searchProvider: settings.SearchProvider ?? "",
         searchURL: settings.SearchURL ?? "",
         searchKey: "",
@@ -56,7 +46,6 @@ export function SettingsView({ active }: { active: boolean }) {
     const [held, setHeld] = useState<{ of: Settings | null; draft: Draft; touched: boolean } | null>(null);
     const draft = held && (held.touched || held.of === settings) ? held.draft : settings ? draftOf(settings) : null;
     const [note, setNote] = useState<{ text: string; bad: boolean }>({ text: "", bad: false });
-    const [models, setModels] = useState<string[]>([]);
 
     // Reloaded on each visit only when nothing is half-typed: reading the
     // file over unsaved edits showed up first as the theme snapping back.
@@ -86,11 +75,8 @@ export function SettingsView({ active }: { active: boolean }) {
             Model: draft.model,
             APIKeySet: false,
             DropAPIKey: draft.dropApiKey,
-            DAWBackend: draft.dawBackend,
-            DAWHost: draft.dawHost,
-            DAWPort: Number(draft.dawPort),
-            DAWFeedback: Number(draft.dawFeedback),
-            DAWAvailable: [],
+            DAWBackend: settings.DAWBackend,
+            DAWAvailable: settings.DAWAvailable,
             PreviewByDefault: draft.previewDefault,
             Theme: draft.theme,
             SearchProvider: draft.searchProvider,
@@ -114,7 +100,6 @@ export function SettingsView({ active }: { active: boolean }) {
     return (
         <section className="settle h-full overflow-y-auto px-5 pb-6">
             <div className="flex max-w-2xl flex-col gap-4 py-2">
-                <AccountBlock active={active} onModels={setModels} onChanged={() => { setHeld(null); reloadSettings(); }} />
 
                 <form onSubmit={save} className="flex flex-col gap-4">
                     <Group title="Language model">
@@ -122,8 +107,7 @@ export function SettingsView({ active }: { active: boolean }) {
                             <Input value={draft.baseURL} spellCheck={false} placeholder="http://localhost:11434/v1" onChange={(e) => edit({ baseURL: e.target.value })} />
                         </Field>
                         <Field label="Model">
-                            <Input value={draft.model} spellCheck={false} list="models" onChange={(e) => edit({ model: e.target.value })} />
-                            <datalist id="models">{models.map((name) => <option key={name} value={name} />)}</datalist>
+                            <Input value={draft.model} spellCheck={false} onChange={(e) => edit({ model: e.target.value })} />
                         </Field>
                         <Field label="API key" hint={draft.dropApiKey
                             ? "The saved key will be removed when you save."
@@ -142,25 +126,6 @@ export function SettingsView({ active }: { active: boolean }) {
                         </Field>
                     </Group>
 
-                    <Group title="DAW">
-                        <Field label="Backend">
-                            <Select value={draft.dawBackend} onChange={(e) => edit({ dawBackend: e.target.value })}>
-                                {(settings.DAWAvailable ?? []).map((name) => <option key={name} value={name}>{name}</option>)}
-                            </Select>
-                        </Field>
-                        <div className="flex gap-2.5">
-                            <Field label="Host">
-                                <Input value={draft.dawHost} spellCheck={false} onChange={(e) => edit({ dawHost: e.target.value })} />
-                            </Field>
-                            <Field label="Sends to">
-                                <Input type="number" value={draft.dawPort} onChange={(e) => edit({ dawPort: e.target.value })} />
-                            </Field>
-                            <Field label="Listens on">
-                                <Input type="number" value={draft.dawFeedback} onChange={(e) => edit({ dawFeedback: e.target.value })} />
-                            </Field>
-                        </div>
-                        <Hint>The DAW must be set to send OSC feedback to the listening port, or nothing can be read back. A change here applies after a restart.</Hint>
-                    </Group>
 
                     <Group title="Web search">
                         <Field label="Provider">
@@ -230,7 +195,6 @@ export function SettingsView({ active }: { active: boolean }) {
                 </form>
 
                 <HostsBlock />
-                <AboutBlock active={active} />
             </div>
         </section>
     );

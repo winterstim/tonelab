@@ -114,7 +114,7 @@ func (b *bridge) hold(ctx context.Context) error {
 	if b.dawName != "" {
 		settings.DAW.Backend = b.dawName
 	}
-	runtime, err := app.Assemble(settings, b.configPath, nil)
+	runtime, err := app.Assemble(settings, b.configPath)
 	if err != nil {
 		return err
 	}
@@ -296,7 +296,7 @@ func failure(code, message string) *mcp.CallToolResult {
 }
 
 // load runs on the template when there is no config yet: the host brings
-// the model, so the template's REAPER on its default ports is a working
+// the model, so the template's FL Studio configuration is a working
 // start, and a person who added Tonelab to Claude should not first be sent
 // to edit a file.
 func load(path string) (config.Config, error) {

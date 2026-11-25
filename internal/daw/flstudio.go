@@ -155,7 +155,8 @@ var flParameters = []Parameter{
 	{Name: "send", Kind: Numeric, Readable: false},
 }
 
-func (f *FLStudio) Parameters() []Parameter { return flParameters }
+// Parameters hands out a copy so a caller cannot edit the shared list.
+func (f *FLStudio) Parameters() []Parameter { return append([]Parameter(nil), flParameters...) }
 
 func (f *FLStudio) Play() error { return f.command("play") }
 func (f *FLStudio) Stop() error { return f.command("stop") }

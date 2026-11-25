@@ -18,7 +18,7 @@ func settingsService(t *testing.T) (*SettingsService, string) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	settings := config.Config{
 		LLM: config.LLM{BaseURL: "http://localhost:11434/v1", APIKey: "secret-key", Model: "m"},
-		DAW: config.DAW{Backend: "reaper", Host: "127.0.0.1", Port: 8000, FeedbackPort: 9000},
+		DAW: config.DAW{Backend: "flstudio"},
 	}
 	if err := config.Save(path, settings); err != nil {
 		t.Fatalf("could not write the test config: %v", err)
@@ -108,30 +108,6 @@ func TestInvalidSettingsAreRefused(t *testing.T) {
 // The endpoint applies at once, because a user correcting a key should find
 // out immediately whether that was the problem. The DAW connection cannot,
 // and saying so beats a screen that disagrees with the app.
-func TestChangingTheDAWReportsARestart(t *testing.T) {
-	service, _ := settingsService(t)
-
-	current, _ := service.Get()
-	current.DAWPort = 9999
-	result, _ := service.Save(current, "", "")
-
-	if !result.RestartNeeded {
-		t.Error("expected the restart to be reported")
-	}
-	if !strings.Contains(result.Message, "restart") {
-		t.Errorf("expected the message to say so, got %q", result.Message)
-	}
-
-	current, _ = service.Get()
-	current.Model = "changed"
-	result, _ = service.Save(current, "", "")
-	if result.RestartNeeded {
-		t.Error("an endpoint change needs no restart")
-	}
-}
-
-// A file that does not load yet is not a reason to refuse the save that would
-// fix it.
 func TestSettingsCanBeSavedOverABrokenFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	if err := os.WriteFile(path, []byte("{ not json"), 0o600); err != nil {
@@ -141,7 +117,7 @@ func TestSettingsCanBeSavedOverABrokenFile(t *testing.T) {
 
 	result, err := service.Save(Settings{
 		BaseURL: "http://localhost:11434/v1", Model: "m",
-		DAWBackend: "reaper", DAWHost: "127.0.0.1", DAWPort: 8000, DAWFeedback: 9000,
+		DAWBackend: "flstudio",
 	}, "key", "")
 
 	if err != nil {
@@ -242,7 +218,7 @@ func TestSaveCanDropAKeyOnPurpose(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	if err := config.Save(path, config.Config{
 		LLM:    config.LLM{BaseURL: "http://localhost:11434/v1", APIKey: "secret-key", Model: "m"},
-		DAW:    config.DAW{Backend: "reaper", Host: "127.0.0.1", Port: 8000, FeedbackPort: 9000},
+		DAW:    config.DAW{Backend: "flstudio"},
 		Search: config.Search{Provider: "brave", APIKey: "search-key"},
 	}); err != nil {
 		t.Fatal(err)

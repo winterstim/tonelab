@@ -15,7 +15,6 @@ import (
 
 	"github.com/winterstim/tonelab/internal/agent"
 	"github.com/winterstim/tonelab/internal/app"
-	"github.com/winterstim/tonelab/internal/app/apptest"
 	"github.com/winterstim/tonelab/internal/config"
 	"github.com/winterstim/tonelab/internal/search"
 )
@@ -124,10 +123,6 @@ func TestSettingFieldsParseTheirValues(t *testing.T) {
 	var s app.Settings
 	for _, f := range settingFields {
 		switch f.name {
-		case "port":
-			if f.set(&s, "8000") != nil || s.DAWPort != 8000 || f.set(&s, "eight") == nil {
-				t.Fatal("port takes a number and refuses a word")
-			}
 		case "preview":
 			if f.set(&s, "on") != nil || !s.PreviewByDefault || f.set(&s, "maybe") == nil {
 				t.Fatal("preview is on or off")
@@ -141,22 +136,16 @@ func TestSettingFieldsParseTheirValues(t *testing.T) {
 	}
 }
 
-// hostedRuntime is the runtime a signed-out CLI stands on, pointed at the
-// fake service: no DAW, since none of the account commands needs one.
-func hostedRuntime(t *testing.T) (*app.Runtime, string, *string) {
+func testRuntime(t *testing.T) (*app.Runtime, string) {
 	t.Helper()
-	server, _ := apptest.FakeHosted(t)
 	path := filepath.Join(t.TempDir(), "config.json")
-	own := config.Config{LLM: config.LLM{BaseURL: "https://api.groq.com/openai/v1", APIKey: "gsk_mine", Model: "openai/gpt-oss-20b"}, DAW: config.DAW{Backend: "reaper", Host: "127.0.0.1", Port: 8000, FeedbackPort: 9000}, Hosted: config.Hosted{URL: server.URL}}
+	own := config.Config{LLM: config.LLM{BaseURL: "https://api.groq.com/openai/v1", APIKey: "gsk_mine", Model: "openai/gpt-oss-20b"}, DAW: config.DAW{Backend: "flstudio"}}
 	if err := config.Save(path, own); err != nil {
 		t.Fatal(err)
 	}
-	config.Load(path)
 	live := agent.NewOrchestrator(agent.Config{BaseURL: own.LLM.BaseURL}, nil)
 	previews := agent.NewOrchestrator(agent.Config{BaseURL: own.LLM.BaseURL}, nil)
-	var opened string
-	hosted := app.NewHostedService(path, live, previews, func(search.Provider) {}, func(url string) error { opened = url; return nil })
-	return &app.Runtime{Agent: app.BuildAgentService(live, previews, nil, filepath.Join(filepath.Dir(path), "conversations.json")), Hosted: hosted, Settings: app.NewSettingsService(path, live, previews, func(search.Provider) {})}, path, &opened
+	return &app.Runtime{Agent: app.BuildAgentService(live, previews, nil, filepath.Join(filepath.Dir(path), "conversations.json")), Settings: app.NewSettingsService(path, live, previews, func(search.Provider) {})}, path
 }
 
 // collect runs a command tree to its leaves and returns every message it
@@ -195,62 +184,9 @@ func printed(msgs []tea.Msg) string {
 
 var ansi = regexp.MustCompile("\\x1b\\[[0-9;]*m")
 
-func TestLoginShowsTheCodeThenSignsInAndLogoutUndoesIt(t *testing.T) {
-	runtime, path, opened := hostedRuntime(t)
-	settings, _ := config.Load(path)
-	m := newModel(runtime, settings, path)
-
-	if got := renderAccount(runtime); !strings.Contains(got, "not signed in") {
-		t.Fatalf("before login: %q", got)
-	}
-
-	next, cmd := m.submit("/login")
-	m = next.(model)
-	msgs := collect(cmd)
-	if out := printed(msgs); !strings.Contains(out, "ABCD-EFGH") || !strings.Contains(out, "http://x/device?code=ABCD-EFGH") {
-		t.Fatalf("the code and the address are what the person needs, got %q", out)
-	}
-	if *opened != "http://x/device?code=ABCD-EFGH" {
-		t.Fatalf("the browser is sent to the approval page, got %q", *opened)
-	}
-	var done *loginDone
-	for _, msg := range msgs {
-		if d, ok := msg.(loginDone); ok {
-			done = &d
-		}
-	}
-	if done == nil || !done.state.Done || done.state.Error != "" {
-		t.Fatalf("the wait ends in an approved sign-in, got %+v", done)
-	}
-
-	next, cmd = m.Update(*done)
-	m = next.(model)
-	if out := printed(collect(cmd)); !strings.Contains(out, "signed in") || !strings.Contains(out, "ann@example.com") || !strings.Contains(out, "solo") {
-		t.Fatalf("signing in reports the account, got %q", out)
-	}
-	if !m.settings.SignedIn() {
-		t.Fatal("the model rereads the settings the sign-in rewrote")
-	}
-	if got := renderAccount(runtime); !strings.Contains(got, "this month") || !strings.Contains(got, "resets") {
-		t.Fatalf("/account draws the windows, got %q", got)
-	}
-
-	next, cmd = m.submit("/logout")
-	m = next.(model)
-	if out := printed(collect(cmd)); !strings.Contains(out, "signed out") {
-		t.Fatalf("got %q", out)
-	}
-	if m.settings.SignedIn() {
-		t.Fatal("logout takes the subscription out of the settings the prompt shows")
-	}
-	if got := renderAccount(runtime); !strings.Contains(got, "not signed in") {
-		t.Fatalf("after logout: %q", got)
-	}
-}
-
 func TestThemesSwitchRememberAndRefuseUnknownNames(t *testing.T) {
 	t.Cleanup(func() { theme = palettes[0] })
-	runtime, path, _ := hostedRuntime(t)
+	runtime, path := testRuntime(t)
 	settings, _ := config.Load(path)
 	m := newModel(runtime, settings, path)
 
@@ -339,7 +275,7 @@ func TestThemesSwitchRememberAndRefuseUnknownNames(t *testing.T) {
 }
 
 func TestFrameNeverWiderThanTheTerminal(t *testing.T) {
-	runtime, path, _ := hostedRuntime(t)
+	runtime, path := testRuntime(t)
 	settings, _ := config.Load(path)
 	m := newModel(runtime, settings, path)
 	m.thread = strings.Repeat("a long conversation title ", 8)
@@ -370,7 +306,7 @@ func TestFrameNeverWiderThanTheTerminal(t *testing.T) {
 // A resize redraws what this session printed, at the new width, and
 // nothing that was never on screen.
 func TestResizeRedrawsThisSessionsOutputOnly(t *testing.T) {
-	runtime, path, _ := hostedRuntime(t)
+	runtime, path := testRuntime(t)
 	settings, _ := config.Load(path)
 	m := newModel(runtime, settings, path)
 	next, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
@@ -400,7 +336,7 @@ func TestResizeRedrawsThisSessionsOutputOnly(t *testing.T) {
 // "/settings key off" is the only way to remove a key from the prompt,
 // since an empty value keeps the key and the key is never shown.
 func TestSettingsKeyOffRemovesTheKey(t *testing.T) {
-	runtime, path, _ := hostedRuntime(t)
+	runtime, path := testRuntime(t)
 	settings, _ := config.Load(path)
 	m := newModel(runtime, settings, path)
 	if before, _ := runtime.Settings.Get(); !before.APIKeySet {

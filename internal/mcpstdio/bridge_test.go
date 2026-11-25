@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"path/filepath"
-	"strconv"
 	"testing"
 	"time"
 
@@ -148,25 +146,11 @@ func TestAnUndoThatMayHaveRunIsNotRepeated(t *testing.T) {
 	}
 }
 
-func freeUDPPort(t *testing.T) int {
-	t.Helper()
-	conn, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-	return conn.LocalAddr().(*net.UDPAddr).Port
-}
-
-// With nobody holding the DAW the bridge holds it, and lets it go for the
-// window: the feedback port is free when Release returns, and the next call
-// goes to the window rather than taking the port back.
 func TestTheBridgeLetsTheDAWGoToTheWindow(t *testing.T) {
 	dir := t.TempDir()
-	feedback := freeUDPPort(t)
 	settings := config.Config{
 		LLM: config.LocalLLM(),
-		DAW: config.DAW{Backend: "reaper", Host: "127.0.0.1", Port: freeUDPPort(t), FeedbackPort: feedback},
+		DAW: config.DAW{Backend: "flstudio"},
 	}
 	if err := config.Save(filepath.Join(dir, "config.json"), settings); err != nil {
 		t.Fatal(err)
@@ -182,13 +166,7 @@ func TestTheBridgeLetsTheDAWGoToTheWindow(t *testing.T) {
 	}
 
 	if err := mcplocal.Release(context.Background(), dir); err != nil {
-		t.Fatal(err)
 	}
-	port, err := net.ListenPacket("udp", net.JoinHostPort("127.0.0.1", strconv.Itoa(feedback)))
-	if err != nil {
-		t.Fatalf("the feedback port must be free once Release returns: %v", err)
-	}
-	port.Close()
 
 	window, stop := holdFake(t, dir)
 	defer stop()

@@ -1,0 +1,63 @@
+// Package daw provides a DAW-neutral interface for normalized controls.
+package daw
+
+import "errors"
+
+// Separate sentinels because the agent recovers from each differently, and
+// the tools layer maps them onto structured codes.
+var (
+	ErrInvalidTrack    = errors.New("daw: track index must be 1 or greater")
+	ErrInvalidSend     = errors.New("daw: send index must be 1 or greater")
+	ErrValueOutOfRange = errors.New("daw: value must be between 0.0 and 1.0")
+)
+
+// Client is the seam a second DAW implements. Track-level parameters only,
+// which is the whole of MVP scope.
+type Client interface {
+	Play() error
+	Stop() error
+
+	// SetParam dispatches inside the backend because a name maps to a
+	// command differently per DAW. Layers above resolve names, never
+	// translate them.
+	SetParam(track int, name string, value any) error
+
+	SetTrackVolume(track int, value float64) error
+	SetTrackPan(track int, value float64) error
+	SetTrackMute(track int, muted bool) error
+	SetTrackSolo(track int, soloed bool) error
+	SetTrackSendVolume(track, send int, value float64) error
+}
+
+// Sender is narrowed to the one method used, so this layer neither depends on
+// the OSC package's concrete type nor needs a socket to test.
+type Sender interface {
+	Send(address string, args ...any) error
+}
+
+// Track is a track as the DAW describes it, which is what lets a user say
+// "the vocals" instead of a number they would have to look up.
+type Track struct {
+	Number int    `json:"number"`
+	Name   string `json:"name"`
+}
+
+// FX is one effect on a track as the DAW names it, with the parameters it
+// reports. Nothing here is known ahead of time: a plugin Tonelab has never
+// seen arrives the same way as one it has.
+type FX struct {
+	Number int       `json:"number"`
+	Name   string    `json:"name"`
+	Params []FXParam `json:"params"`
+}
+
+type FXParam struct {
+	Number int    `json:"number"`
+	Name   string `json:"name"`
+	// Kind is "" for a continuous control, "switch" for two states, "list"
+	// for a known number of states (in Steps), "discrete" for stepped
+	// with the count unknown. A model sending 0.8 to a switch gets
+	// something it did not ask for, so it is told which is which.
+	Kind  string `json:"kind,omitempty"`
+	Steps int    `json:"steps,omitempty"`
+}

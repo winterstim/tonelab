@@ -56,10 +56,6 @@ type Config struct {
 	BaseURL string
 	APIKey  string
 	Model   string
-	// DeviceID is sent only to the hosted service, whose keys are bound to
-	// a device. Empty for any other endpoint: a stable install id is not
-	// something a third party should collect.
-	DeviceID string
 
 	// Timeout is how long one request may take. Configurable because a local
 	// model on a busy machine is far slower than a hosted one, and because a
@@ -247,18 +243,7 @@ type apiError struct {
 	Error struct {
 		Message string `json:"message"`
 		Type    string `json:"type"`
-		Code    any    `json:"code"`
-		Usage   *Usage `json:"usage"`
 	} `json:"error"`
-}
-
-// hostedRefusals are the hosted service's own codes for an account that
-// cannot be served right now. Passed through under their own names because
-// the window answers each differently: a reset time, or a link to a plan.
-var hostedRefusals = map[string]bool{
-	"quota_exceeded":      true,
-	"daily_limit_reached": true,
-	"no_active_plan":      true,
 }
 
 // Send runs one user command to completion.
@@ -322,7 +307,7 @@ func (o *Orchestrator) SendContext(ctx context.Context, text string) Response {
 
 		conversation = append(conversation, reply)
 		for _, call := range reply.ToolCalls {
-			// Checked between calls rather than during one: a half-sent OSC
+			// Checked between calls rather than during one: a half-sent MIDI
 			// command is worse than one more command.
 			if cancelled(ctx) {
 				return stopped(changed, steps)
@@ -513,9 +498,6 @@ func (o *Orchestrator) complete(ctx context.Context, conversation []message, tok
 	if config.APIKey != "" {
 		request.Header.Set("Authorization", "Bearer "+config.APIKey)
 	}
-	if config.DeviceID != "" {
-		request.Header.Set("X-Tonelab-Device", config.DeviceID)
-	}
 
 	response, err := o.http.Do(request)
 	if err != nil {
@@ -568,10 +550,6 @@ func httpFailure(status int, payload []byte) *Error {
 	var decoded apiError
 	_ = json.Unmarshal(payload, &decoded)
 	detail := decoded.Error.Message
-
-	if code, ok := decoded.Error.Code.(string); ok && hostedRefusals[code] {
-		return &Error{Code: code, Message: detail, Usage: decoded.Error.Usage}
-	}
 
 	// Told apart from other rejections because the model can correct it,
 	// which nothing else in this list can be.

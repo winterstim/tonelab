@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { MoreHorizontal, Pencil, Plus, Settings2, Trash2, UserRound } from "lucide-react";
-import { HostedService, type ConversationSummary, type HostedStatus } from "@/services";
+import { useRef, useState, type KeyboardEvent } from "react";
+import { MoreHorizontal, Pencil, Plus, Settings2, Trash2 } from "lucide-react";
+import { type ConversationSummary } from "@/services";
 import { useStore } from "@/store";
-import { cn } from "@/lib/utils";
 import {
     Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel,
     SidebarHeader, SidebarMenu, SidebarMenuAction, SidebarMenuButton, SidebarMenuItem, useSidebar,
@@ -13,7 +12,7 @@ import type { Screen } from "@/App";
 // Conversations are always in view rather than behind a menu: switching
 // is frequent, and a list one glance away costs nothing while typing.
 export function AppSidebar({ screen, onScreen: go }: { screen: Screen; onScreen: (screen: Screen) => void }) {
-    const { conversations, startConversation, askSignIn } = useStore();
+    const { conversations, startConversation } = useStore();
     // As a drawer, choosing anything is also the reason to close it.
     const { setOpenMobile } = useSidebar();
     const onScreen = (next: Screen) => { go(next); setOpenMobile(false); };
@@ -55,9 +54,6 @@ export function AppSidebar({ screen, onScreen: go }: { screen: Screen; onScreen:
             </SidebarContent>
             <SidebarFooter>
                 <SidebarMenu>
-                    <SidebarMenuItem>
-                        <AccountRow onClick={(signedIn) => { onScreen("settings"); if (!signedIn) askSignIn(); }} />
-                    </SidebarMenuItem>
                     <SidebarMenuItem>
                         <SidebarMenuButton tooltip="Settings" isActive={screen === "settings"} onClick={() => onScreen("settings")}>
                             <Settings2 />
@@ -143,37 +139,5 @@ function Chat({ summary, current, onOpen }: { summary: ConversationSummary; curr
                 </DropdownMenuContent>
             </DropdownMenu>
         </SidebarMenuItem>
-    );
-}
-
-// One line about the account, kept in view: who is signed in and on what,
-// or an invitation to. Read once and again whenever settings change.
-// Signed out, the row starts signing in rather than only showing where
-// the button is.
-function AccountRow({ onClick }: { onClick: (signedIn: boolean) => void }) {
-    const { settings } = useStore();
-    const [status, setStatus] = useState<HostedStatus | null>(null);
-
-    useEffect(() => {
-        let alive = true;
-        HostedService.Status().then((read) => { if (alive) setStatus(read); });
-        return () => { alive = false; };
-    }, [settings]);
-
-    const signedIn = status?.SignedIn ?? false;
-    const line = !status ? "" : signedIn ? (status.Email || "Signed in") : "Sign in with Tonelab";
-    const sub = signedIn ? (status?.Plan ? `${status.Plan} plan` : "no plan yet") : "Hosted model, nothing to set up";
-
-    return (
-        // A plain icon like the row below it, so the two line up in both the
-        // open sidebar and the rail; the folded row keeps its padding for the
-        // same reason, and hides its text.
-        <SidebarMenuButton size="lg" tooltip={line} onClick={() => onClick(signedIn)} className={cn("group-data-[collapsible=icon]:p-2!", !signedIn && "text-muted-foreground")}>
-            <UserRound />
-            <span className="flex min-w-0 flex-col leading-tight group-data-[collapsible=icon]:hidden">
-                <span className="truncate text-sm">{line}</span>
-                <span className="truncate text-xs text-faint">{sub}</span>
-            </span>
-        </SidebarMenuButton>
     );
 }

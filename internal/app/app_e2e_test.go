@@ -1,11 +1,11 @@
-//go:build llm && (reaper || ableton || flstudio)
+//go:build llm && flstudio
 
 // The application as the window uses it: the same service methods the frontend
 // calls, over the same wiring the application builds, against a real DAW and a real
 // model. Everything below has been tested in pieces; this is the only place
 // the pieces are assembled the way they ship.
 //
-//	go test -tags "llm reaper" -count=1 -p 1 -run TestApp ./internal/app
+//	go test -tags "llm flstudio" -count=1 -p 1 -run TestApp ./internal/app
 package app
 
 import (

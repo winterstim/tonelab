@@ -73,7 +73,7 @@ function Frame() {
                 </header>
                 <div className="relative flex min-h-0 flex-1">
                     <div role="tabpanel" aria-label="Chat" className="min-w-0 flex-1" hidden={screen !== "chat"}>
-                        <ChatView active={screen === "chat"} onAccount={() => setScreen("settings")} />
+                        <ChatView active={screen === "chat"} />
                     </div>
                     <div role="tabpanel" aria-label="Settings" className="min-w-0 flex-1" hidden={screen !== "settings"}>
                         <SettingsView active={screen === "settings"} />

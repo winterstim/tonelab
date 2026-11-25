@@ -1,4 +1,4 @@
-//go:build llm && (reaper || ableton || flstudio)
+//go:build llm && flstudio
 
 package agent_test
 

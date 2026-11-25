@@ -26,9 +26,6 @@ type Settings struct {
 	DropAPIKey bool
 
 	DAWBackend   string
-	DAWHost      string
-	DAWPort      int
-	DAWFeedback  int
 	DAWAvailable []string
 
 	// PreviewByDefault decides whether commands are proposed before they run.
@@ -99,9 +96,6 @@ func (s *SettingsService) Get() (Settings, error) {
 		Model:            settings.LLM.Model,
 		APIKeySet:        settings.LLM.APIKey != "",
 		DAWBackend:       settings.DAW.Backend,
-		DAWHost:          settings.DAW.Host,
-		DAWPort:          settings.DAW.Port,
-		DAWFeedback:      settings.DAW.FeedbackPort,
 		DAWAvailable:     daw.Backends(),
 		PreviewByDefault: settings.UI.PreviewByDefault,
 		Theme:            theme(settings.UI.Theme),
@@ -130,10 +124,7 @@ func (s *SettingsService) Save(incoming Settings, apiKey, searchKey string) (Set
 			APIKey:  existing.LLM.APIKey,
 		},
 		DAW: config.DAW{
-			Backend:      incoming.DAWBackend,
-			Host:         strings.TrimSpace(incoming.DAWHost),
-			Port:         incoming.DAWPort,
-			FeedbackPort: incoming.DAWFeedback,
+			Backend: incoming.DAWBackend,
 		},
 		UI: config.UI{
 			Theme:            theme(incoming.Theme),
@@ -144,10 +135,6 @@ func (s *SettingsService) Save(incoming Settings, apiKey, searchKey string) (Set
 			BaseURL:  strings.TrimSpace(incoming.SearchURL),
 			APIKey:   existing.Search.APIKey,
 		},
-		// Not on the screen, so carried over: the install's name and the
-		// subscription, which the sign-in service edits, not this form.
-		Hosted:   existing.Hosted,
-		DeviceID: existing.DeviceID,
 	}
 	if incoming.DropAPIKey {
 		updated.LLM.APIKey = ""
@@ -163,7 +150,7 @@ func (s *SettingsService) Save(incoming Settings, apiKey, searchKey string) (Set
 	}
 	// A hosted search provider cannot run without its key, so dropping
 	// the key turns search off rather than saving a setting that refuses.
-	if updated.Search.APIKey == "" && updated.Search.Provider != "" && updated.Search.Provider != "tonelab" && updated.Search.BaseURL == "" {
+	if updated.Search.APIKey == "" && updated.Search.Provider != "" && updated.Search.BaseURL == "" {
 		updated.Search.Provider = ""
 	}
 	if updated.Search.Provider == "" {
@@ -180,8 +167,7 @@ func (s *SettingsService) Save(incoming Settings, apiKey, searchKey string) (Set
 	// The endpoint applies immediately, because a user correcting a key
 	// should find out at once whether that was the problem.
 	if s.agent != nil {
-		base, key, model, device := updated.AgentConfig()
-		llm := agent.Config{BaseURL: base, APIKey: key, Model: model, DeviceID: device}
+		llm := agent.Config{BaseURL: updated.LLM.BaseURL, APIKey: updated.LLM.APIKey, Model: updated.LLM.Model}
 		s.agent.Reconfigure(llm)
 		s.previews.Reconfigure(llm)
 	}

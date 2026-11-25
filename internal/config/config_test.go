@@ -24,7 +24,9 @@ func write(t *testing.T, body string) string {
 func TestLoadReadsTheEndpointSettings(t *testing.T) {
 	path := write(t, `{
 		"llm": {"base_url": "http://localhost:11434/v1", "api_key": "secret", "model": "qwen2.5"},
-		"daw": {"backend": "reaper", "host": "127.0.0.1", "port": 8000, "feedback_port": 9000}
+		"daw": {"backend": "reaper", "host": "127.0.0.1", "port": 8000, "feedback_port": 9000},
+		"hosted": {"api_key": "old"},
+		"device_id": "old-device"
 	}`)
 
 	loaded, err := config.Load(path)
@@ -35,7 +37,7 @@ func TestLoadReadsTheEndpointSettings(t *testing.T) {
 	if loaded.LLM.BaseURL != "http://localhost:11434/v1" || loaded.LLM.Model != "qwen2.5" {
 		t.Fatalf("unexpected LLM settings: %+v", loaded.LLM)
 	}
-	if loaded.DAW.Backend != "reaper" || loaded.DAW.Port != 8000 || loaded.DAW.FeedbackPort != 9000 {
+	if loaded.DAW.Backend != "flstudio" {
 		t.Fatalf("unexpected DAW settings: %+v", loaded.DAW)
 	}
 }
@@ -102,7 +104,6 @@ func TestBrokenConfigsSayWhatIsWrong(t *testing.T) {
 		{"not json", `{ nope`, "not valid JSON"},
 		{"no base url", `{"llm":{"api_key":"k","model":"m"},"daw":{"backend":"reaper","host":"h","port":1,"feedback_port":2}}`, "base_url"},
 		{"no model", `{"llm":{"base_url":"u","api_key":"k"},"daw":{"backend":"reaper","host":"h","port":1,"feedback_port":2}}`, "model"},
-		{"no daw backend", `{"llm":{"base_url":"u","api_key":"k","model":"m"},"daw":{"host":"h","port":1,"feedback_port":2}}`, "backend"},
 		{"unknown daw backend", `{"llm":{"base_url":"u","api_key":"k","model":"m"},"daw":{"backend":"cubase","host":"h","port":1,"feedback_port":2}}`, "cubase"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -137,7 +138,7 @@ func TestSaveRejectsSettingsLoadWouldRefuse(t *testing.T) {
 
 	err := config.Save(path, config.Config{
 		LLM: config.LLM{BaseURL: "", Model: "m"},
-		DAW: config.DAW{Backend: "reaper", Host: "h", Port: 1, FeedbackPort: 2},
+		DAW: config.DAW{Backend: "flstudio"},
 	})
 
 	if err == nil {
@@ -154,7 +155,7 @@ func TestSavedSettingsLoadBack(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	want := config.Config{
 		LLM: config.LLM{BaseURL: "https://api.example/v1", APIKey: "k", Model: "m"},
-		DAW: config.DAW{Backend: "reaper", Host: "127.0.0.1", Port: 8000, FeedbackPort: 9000},
+		DAW: config.DAW{Backend: "flstudio"},
 	}
 
 	if err := config.Save(path, want); err != nil {
@@ -165,17 +166,8 @@ func TestSavedSettingsLoadBack(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load returned an error: %v", err)
 	}
-	// The first load names the install; everything else is what was saved.
-	if loaded.DeviceID == "" {
-		t.Fatal("a device id is made on first load")
-	}
-	want.DeviceID = loaded.DeviceID
 	if loaded != want {
 		t.Fatalf("expected %+v, got %+v", want, loaded)
-	}
-	again, _ := config.Load(path)
-	if again.DeviceID != loaded.DeviceID {
-		t.Fatal("the device id must survive a reload, a key is bound to it")
 	}
 }
 
@@ -187,7 +179,7 @@ func TestSavedSettingsArePrivate(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	settings := config.Config{
 		LLM: config.LLM{BaseURL: "u", Model: "m"},
-		DAW: config.DAW{Backend: "reaper", Host: "h", Port: 1, FeedbackPort: 2},
+		DAW: config.DAW{Backend: "flstudio"},
 	}
 
 	if err := config.Save(path, settings); err != nil {
@@ -210,7 +202,7 @@ func TestSaveLeavesNoStrayFile(t *testing.T) {
 	path := filepath.Join(dir, "config.json")
 	settings := config.Config{
 		LLM: config.LLM{BaseURL: "u", Model: "m"},
-		DAW: config.DAW{Backend: "reaper", Host: "h", Port: 1, FeedbackPort: 2},
+		DAW: config.DAW{Backend: "flstudio"},
 	}
 
 	if err := config.Save(path, settings); err != nil {

@@ -1,11 +1,11 @@
-//go:build llm && reaper
+//go:build llm && flstudio
 
 // Measures what a turn costs, so the token diet is a number before and
 // after rather than a feeling. Against the real DAW and endpoint, since
 // the cost depends on what the DAW reports and what the model does with it.
 //
 //	TONELAB_CONFIG="$HOME/Library/Application Support/tonelab/config.groq.json" \
-//	  go test -tags "llm reaper" -count=1 -p 1 -run TestTokensPerTurn -v ./internal/agent/
+//	  go test -tags "llm flstudio" -count=1 -p 1 -run TestTokensPerTurn -v ./internal/agent/
 package agent_test
 
 import (

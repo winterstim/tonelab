@@ -18,7 +18,7 @@ func TestSavedSettingsArePrivateOnWindows(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	settings := config.Config{
 		LLM: config.LLM{BaseURL: "u", Model: "m"},
-		DAW: config.DAW{Backend: "reaper", Host: "h", Port: 1, FeedbackPort: 2},
+		DAW: config.DAW{Backend: "flstudio"},
 	}
 	if err := config.Save(path, settings); err != nil {
 		t.Fatalf("Save returned an error: %v", err)

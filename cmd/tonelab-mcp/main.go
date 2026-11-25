@@ -1,7 +1,7 @@
 // Command tonelab-mcp is Tonelab for a host that brings its own model:
 // Claude Desktop, Claude Code, Codex, Cursor. It is the agent's tools and
 // the DAW connection and nothing else, with no window and no model of its
-// own, so it needs neither a subscription nor a key.
+// own.
 package main
 
 import (
@@ -52,10 +52,6 @@ func main() {
 			os.Exit(2)
 		}
 		setSetting(configPath, args[1], args[2:])
-	case "login":
-		login(configPath)
-	case "logout":
-		logout(configPath)
 	case "version":
 		fmt.Println(version.Version)
 	default:
@@ -91,8 +87,6 @@ func usage() {
   tonelab-mcp remove [host...]    take it out again
   tonelab-mcp settings            which DAW and web search it uses
   tonelab-mcp set <name> <value>  change one: %s
-  tonelab-mcp login               web search on a Tonelab plan (optional)
-  tonelab-mcp logout
   tonelab-mcp                     serve over stdin and stdout; what a host runs
   tonelab-mcp version
 
