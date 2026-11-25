@@ -17,6 +17,7 @@ import (
 	"log"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
@@ -37,9 +38,18 @@ const releaseGrace = 10 * time.Second
 // Serve answers the host until it hangs up, with the DAW the settings name,
 // or dawName for this run. Stdout carries the protocol and nothing else;
 // the log stays on stderr, which hosts keep as the server's log.
-func Serve(ctx context.Context, configPath, dawName string) error {
-	b := &bridge{configPath: configPath, dir: filepath.Dir(configPath), dawName: dawName,
-		client: mcp.NewClient(&mcp.Implementation{Name: "tonelab-bridge", Version: version.Version}, nil)}
+func Serve(ctx context.Context, configPath, dawName string, readOnly ...bool) error {
+	b := &bridge{configPath: configPath, dir: filepath.Dir(configPath), dawName: dawName}
+	b.client = mcp.NewClient(&mcp.Implementation{Name: "tonelab-bridge", Version: version.Version}, &mcp.ClientOptions{
+		ProgressNotificationHandler: func(ctx context.Context, req *mcp.ProgressNotificationClientRequest) {
+			if target, ok := b.progress.Load(req.Params.ProgressToken); ok {
+				destination := target.(progressTarget)
+				notification := *req.Params
+				notification.ProgressToken = destination.token
+				_ = destination.session.NotifyProgress(ctx, &notification)
+			}
+		},
+	})
 	defer b.close()
 
 	// What the host is offered is read from the first way to the DAW found:
@@ -48,6 +58,7 @@ func Serve(ctx context.Context, configPath, dawName string) error {
 	if err != nil {
 		return err
 	}
+	b.readOnly = len(readOnly) > 0 && readOnly[0]
 	server, err := b.mirror(ctx, session)
 	if err != nil {
 		return err
@@ -55,7 +66,15 @@ func Serve(ctx context.Context, configPath, dawName string) error {
 	return server.Run(ctx, &mcp.StdioTransport{})
 }
 
+type progressTarget struct {
+	session *mcp.ServerSession
+	token   any
+}
+
 type bridge struct {
+	progress                 sync.Map
+	progressID               atomic.Uint64
+	readOnly                 bool
 	configPath, dir, dawName string
 	client                   *mcp.Client
 
@@ -206,7 +225,9 @@ func (b *bridge) mirror(ctx context.Context, session *mcp.ClientSession) (*mcp.S
 		return nil, err
 	}
 	for _, tool := range tools.Tools {
-		server.AddTool(tool, b.forwardTool(tool))
+		if !b.readOnly || tool.Annotations != nil && tool.Annotations.ReadOnlyHint {
+			server.AddTool(tool, b.forwardTool(tool))
+		}
 	}
 	if init.Capabilities.Resources != nil {
 		resources, err := session.ListResources(ctx, nil)
@@ -234,7 +255,18 @@ func (b *bridge) mirror(ctx context.Context, session *mcp.ClientSession) (*mcp.S
 func (b *bridge) forwardTool(tool *mcp.Tool) mcp.ToolHandler {
 	repeatable := tool.Annotations == nil || tool.Annotations.DestructiveHint == nil || !*tool.Annotations.DestructiveHint
 	return func(ctx context.Context, request *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		params := &mcp.CallToolParams{Name: tool.Name, Arguments: request.Params.Arguments}
+		params := &mcp.CallToolParams{Name: tool.Name, Arguments: request.Params.Arguments, Meta: make(mcp.Meta)}
+		for _, key := range []string{"traceparent", "tracestate", "tonelab/script-id"} {
+			if value, ok := request.Params.Meta[key]; ok {
+				params.Meta[key] = value
+			}
+		}
+		if token := request.Params.GetProgressToken(); token != nil {
+			id := fmt.Sprintf("tonelab-bridge-%d", b.progressID.Add(1))
+			b.progress.Store(id, progressTarget{session: request.Session, token: token})
+			defer b.progress.Delete(id)
+			params.SetProgressToken(id)
+		}
 		for attempt := 0; ; attempt++ {
 			session, err := b.backend(ctx)
 			if err != nil {
@@ -245,7 +277,7 @@ func (b *bridge) forwardTool(tool *mcp.Tool) mcp.ToolHandler {
 				return result, err
 			}
 			b.drop(session)
-			if attempt > 0 || tool.Name == "undo" || !(repeatable || notSent(err)) || ctx.Err() != nil {
+			if attempt > 0 || (tool.Name == "undo" || tool.Name == "run_script") || !(repeatable || notSent(err)) || ctx.Err() != nil {
 				return failure("daw_moved", fmt.Sprintf("The connection to the DAW changed during the call, so whether %s ran is not known. Check the value before calling again.", tool.Name)), nil
 			}
 		}
@@ -296,8 +328,9 @@ func notSent(err error) bool {
 }
 
 func failure(code, message string) *mcp.CallToolResult {
-	body, _ := json.Marshal(map[string]any{"error": map[string]string{"code": code, "message": message}})
-	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(body)}}, IsError: true}
+	structured := map[string]any{"error": map[string]string{"code": code, "message": message, "hint": "Read the current DAW state before retrying."}}
+	body, _ := json.Marshal(structured)
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(body)}}, StructuredContent: structured, IsError: true}
 }
 
 // load runs on the template when there is no config yet: the host brings

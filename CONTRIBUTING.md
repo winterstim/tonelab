@@ -28,3 +28,7 @@ Use `-p 1` because FL Studio's MIDI controller script uses a single `Tonelab` vi
 ## Pull requests
 
 Branch from `main`, one topic per branch, small commits that each build. Ensure `go vet ./...` and `go test ./...` pass before opening a PR; the pull request template lists what to include.
+
+## Adding a DAW backend
+
+Implement `daw.Client` in `internal/daw`, register the backend in the registry, and run `dawtest.AssertClientContract` against it. Add a fake only if the real DAW can't run in CI, and hold the fake to the same contract. Say in the pull request which DAW version and OS you tested on live, and which tools the DAW's API can't support.

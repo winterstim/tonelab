@@ -19,7 +19,11 @@ import (
 )
 
 func main() {
+	readOnly := flag.Bool("read-only", false, "expose only read tools")
 	demo := flag.Bool("demo", false, "use a simulated DAW session")
+	fixture := flag.String("demo-session", "", "load an evaluation session JSON file")
+	output := flag.String("demo-state-out", "", "write simulated state and calls as JSON")
+	scripts := flag.Bool("demo-scripts", true, "offer run_script in demo mode")
 	dawName := flag.String("daw", "", "use this DAW backend for this run instead of the configured one")
 	flag.Usage = usage
 	flag.Parse()
@@ -39,7 +43,16 @@ func main() {
 	case "serve":
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
-		if err := mcpstdio.Serve(ctx, configPath, *dawName); err != nil && ctx.Err() == nil {
+		if *fixture != "" || *output != "" || !*scripts {
+			if !*demo {
+				fail(fmt.Errorf("demo options require -demo"))
+			}
+			if err := serveEvalDemo(ctx, *fixture, *output, *scripts, *readOnly); err != nil {
+				fail(err)
+			}
+			return
+		}
+		if err := mcpstdio.Serve(ctx, configPath, *dawName, *readOnly); err != nil && ctx.Err() == nil {
 			fail(err)
 		}
 	case "install", "remove":
@@ -96,6 +109,10 @@ func usage() {
 
   Hosts: %s. With none named, every one found is set up.
   --demo         use a simulated DAW session
+  --read-only             expose only read tools
+  --demo-session <file>    load an evaluation session JSON file
+  --demo-state-out <file>  write simulated state and tool calls
+  --demo-scripts=false    omit the script tool from the demo
   --daw <name>   use another DAW backend for this run
 
 Settings come from the same file the desktop app uses; TONELAB_CONFIG points

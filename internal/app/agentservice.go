@@ -313,6 +313,11 @@ func (a *AgentService) ApplyPlan() (AgentResponse, error) {
 // erred, and a user reaching for undo wants it to happen, not to be
 // interpreted.
 func (a *AgentService) Undo() (AgentResponse, error) {
+	if journaled, ok := a.agent.(interface{ Undo() AgentResponse }); ok {
+		response := journaled.Undo()
+		a.journal.record(JournalEntry{Command: "(undo button)", Answer: response.Message, Error: response.Error})
+		return response, nil
+	}
 	source, ok := a.daw.(reverser)
 	if !ok {
 		return AgentResponse{Error: &AgentError{
@@ -454,6 +459,20 @@ func (a *AgentService) GetDAWStatus() (DAWStatus, error) {
 // contract's types out of the agent and the agent's out of the frontend.
 type orchestratorBrain struct {
 	orchestrator *agent.Orchestrator
+}
+
+// Undo goes through Tonelab's undo journal, the same one the agent uses.
+func (b orchestratorBrain) Undo() AgentResponse {
+	result := b.orchestrator.Undo(context.Background())
+	if result.Error != nil {
+		return AgentResponse{Error: &AgentError{Code: result.Error.Code, Message: result.Error.Message}}
+	}
+	if v, ok := result.Value.(map[string]any); ok {
+		if confirmed, _ := v["confirmed"].(bool); !confirmed {
+			return AgentResponse{Message: "Undid the last change, but FL did not confirm every restored value."}
+		}
+	}
+	return AgentResponse{Message: "Undid the last change."}
 }
 
 // previewBrain wraps the preview orchestrator, whose changing tools are

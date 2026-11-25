@@ -123,4 +123,8 @@ cmd/tonelab-eval    eval runner with record and replay
 frontend/src        desktop app UI (Wails v3, React)
 ```
 
+## Other DAWs
+
+Tonelab supports FL Studio on macOS only. The DAW layer isn't tied to FL, though. A backend for another DAW implements the same `daw.Client` interface in `internal/daw`, registers itself, and has to pass the same contract tests the FL backend and the fake pass. Nothing above that layer would need to change. [CONTRIBUTING.md](CONTRIBUTING.md) has the rules.
+
 Tonelab is MIT-licensed. You need your own licensed copy of FL Studio to run it. See [CONTRIBUTING.md](CONTRIBUTING.md).

@@ -90,6 +90,7 @@ type Options struct {
 // ScriptResult summarizes one script execution, including all underlying DAW
 // calls, confirmed changes, and undo-grouping metadata.
 type ScriptResult struct {
+	Rollback    any        `json:"rollback,omitempty"`
 	Value       any        `json:"value,omitempty"`
 	Steps       []Step     `json:"steps,omitempty"`
 	Changes     []Change   `json:"changes,omitempty"`
@@ -330,11 +331,13 @@ func Execute(ctx context.Context, defs []ToolDef, invoker Invoker, grouper daw.U
 		res.UndoNote = "This DAW backend does not support undo grouping; each write created its own undo step."
 	}
 
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	vm := goja.New()
 	var budgetExceeded atomic.Bool
 	var timedOut atomic.Bool
 
-	if err := setupSandbox(vm, ctx, defs, invoker, opts.MaxCalls, &budgetExceeded, &res); err != nil {
+	if err := setupSandbox(vm, runCtx, defs, invoker, opts.MaxCalls, &budgetExceeded, &res); err != nil {
 		res.Error = &ToolError{Code: "internal", Message: err.Error()}
 		return res
 	}
@@ -349,6 +352,7 @@ func Execute(ctx context.Context, defs []ToolDef, invoker Invoker, grouper daw.U
 	defer close(done)
 	timer := time.AfterFunc(opts.Timeout, func() {
 		timedOut.Store(true)
+		cancel()
 		vm.Interrupt("script_timeout")
 	})
 	defer timer.Stop()
@@ -367,6 +371,10 @@ func Execute(ctx context.Context, defs []ToolDef, invoker Invoker, grouper daw.U
 		return res
 	}
 
+	if budgetExceeded.Load() || timedOut.Load() || ctx.Err() != nil {
+		res.Error = classifyRunError(vm, &goja.InterruptedError{}, &budgetExceeded, &timedOut, ctx)
+		return res
+	}
 	if val != nil && !goja.IsUndefined(val) && !goja.IsNull(val) {
 		res.Value = normalizeForJSON(val.Export())
 	}

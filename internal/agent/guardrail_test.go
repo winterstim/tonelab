@@ -349,8 +349,8 @@ func TestUnnamedTrackGuardrailCodeMode(t *testing.T) {
 		t.Fatalf("expected clarifying question, got %q", resp.Message)
 	}
 	for id := 1; id <= 4; id++ {
-		if got, _ := fake.GetParam(id, "mute"); got != true {
-			t.Errorf("track %d mute = %v, want true", id, got)
+		if got, _ := fake.GetParam(id, "mute"); got != false {
+			t.Errorf("track %d mute = %v, want false", id, got)
 		}
 	}
 	for id := 5; id <= 6; id++ {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -182,6 +183,17 @@ func (t *Tools) MCPDefinitions() []Tool {
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
 		})
 	}
+	for i := range definitions {
+		d := &definitions[i]
+		if d.Name != "list_tracks" && d.Name != "list_plugin_params" {
+			continue
+		}
+		d.Description += " Use limit and cursor to read a page. Continue with the returned next_cursor."
+		d.ReturnType += " | { items: Array<{ number: number; name: string }>; next_cursor?: number }"
+		props := d.InputSchema["properties"].(map[string]any)
+		props["limit"] = map[string]any{"type": "integer", "minimum": 1, "maximum": 1000}
+		props["cursor"] = map[string]any{"type": "integer", "minimum": 0}
+	}
 	return definitions
 }
 
@@ -197,7 +209,11 @@ func (t *Tools) CallMCP(ctx context.Context, name string, args json.RawMessage) 
 		}
 		switch name {
 		case "list_tracks":
-			return t.listTracks()
+			result := t.listTracks()
+			if tracks, ok := result.Value.([]daw.Track); ok {
+				return paginate(args, tracks)
+			}
+			return result
 		case "get_param", "set_param":
 			return t.callMCPParam(ctx, name, args)
 		case "list_fx":
@@ -361,7 +377,7 @@ func (t *Tools) callPluginParam(ctx context.Context, name string, args json.RawM
 			p.Name = asName(p.Name)
 			params[i] = p
 		}
-		return Result{Value: params, UntrustedData: untrustedProjectDataNote}
+		return paginate(args, params)
 	}
 	var param *daw.FXParam
 	for i := range plugin.Params {
@@ -519,18 +535,37 @@ func (t *Tools) RunScript(ctx context.Context, args json.RawMessage) Result {
 	if json.Unmarshal(args, &req) != nil || strings.TrimSpace(req.Script) == "" {
 		return invalidArguments("script must be a non-empty string.")
 	}
-	if ctx.Value(journalKey{}) == nil && ctx.Value(scriptKey{}) == nil {
-		ctx = GroupWrites(ctx)
-	}
+	ctx = context.WithValue(GroupWrites(ctx), atomicScriptKey{}, true)
+	group := ctx.Value(journalKey{}).(*undoGroup)
+	var failed *codemode.ToolError
+	step := 0
+	progress, _ := ctx.Value(scriptProgressKey{}).(func(int, string))
 
 	defs := ToCodeModeDefs(t.MCPDefinitions())
 	invoker := func(callCtx context.Context, name string, callArgs json.RawMessage) codemode.ToolResult {
+		if failed != nil {
+			return codemode.ToolResult{Error: failed}
+		}
+		if !t.dryRun && (name == "undo" || name == "play" || name == "stop") {
+			failed = &codemode.ToolError{Code: "not_atomic", Message: "Call this tool separately from run_script."}
+			return codemode.ToolResult{Error: failed}
+		}
+		if err := callCtx.Err(); err != nil {
+			return codemode.ToolResult{Error: &codemode.ToolError{Code: "stopped", Message: err.Error()}}
+		}
 		r := t.CallMCP(callCtx, name, callArgs)
+		step++
+		if progress != nil {
+			progress(step, name)
+		}
 		out := codemode.ToolResult{Value: r.Value}
 		if r.Error != nil {
 			out.Error = &codemode.ToolError{Code: r.Error.Code, Message: r.Error.Message}
 		}
 		if ch := changeOf(r.Value); ch != nil {
+			if ch.Confirmed == nil && !t.dryRun {
+				out.Error = &codemode.ToolError{Code: "unverified_write", Message: "The DAW did not confirm the write."}
+			}
 			out.Change = &codemode.Change{
 				Track:     ch.Track,
 				Param:     ch.Param,
@@ -539,14 +574,34 @@ func (t *Tools) RunScript(ctx context.Context, args json.RawMessage) Result {
 				Note:      ch.Note,
 			}
 		}
+		failed = out.Error
 		return out
 	}
 
-	var grouper daw.UndoGrouper
-	if !t.dryRun {
-		grouper, _ = t.daw.(daw.UndoGrouper)
+	scriptRes := codemode.Execute(ctx, defs, invoker, nil, req.Script, codemode.Options{})
+	scriptRes.UndoGrouped = true
+	scriptRes.UndoNote = ""
+	if scriptRes.Error == nil {
+		scriptRes.Error = failed
 	}
-	scriptRes := codemode.Execute(ctx, defs, invoker, grouper, req.Script, codemode.Options{})
+	if scriptRes.Error == nil && ctx.Err() != nil {
+		scriptRes.Error = &codemode.ToolError{Code: "stopped", Message: ctx.Err().Error()}
+	}
+	if scriptRes.Error != nil {
+		journal := t.journalFor(ctx)
+		journal.mu.Lock()
+		last := len(journal.groups)
+		hasWrites := last > 0 && journal.groups[last-1] == group
+		journal.mu.Unlock()
+		if hasWrites {
+			rollback, _ := t.undoRecorded(context.WithoutCancel(ctx))
+			scriptRes.Rollback = rollback.Value
+		}
+	}
+	if err := logScript(req.Script, scriptRes); err != nil {
+		log.Printf("[tonelab] script log: %v", err)
+	}
+
 	if scriptRes.Error != nil {
 		return Result{
 			Value: scriptRes,
@@ -559,3 +614,12 @@ func (t *Tools) RunScript(ctx context.Context, args json.RawMessage) Result {
 	}
 	return res
 }
+
+type scriptProgressKey struct{}
+
+// WithScriptProgress registers a callback for completed script steps.
+func WithScriptProgress(ctx context.Context, fn func(int, string)) context.Context {
+	return context.WithValue(ctx, scriptProgressKey{}, fn)
+}
+
+type atomicScriptKey struct{}

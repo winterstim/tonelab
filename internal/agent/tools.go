@@ -680,6 +680,9 @@ func (t *Tools) setParam(ctx context.Context, args json.RawMessage) Result {
 	if source, ok := t.daw.(reader); ok {
 		old, readErr = source.ReadParam(track, name, readTimeout)
 	}
+	if _, inScript := ctx.Value(atomicScriptKey{}).(bool); inScript && (old == nil || readErr != nil) {
+		return failure("value_unknown", "Could not read the previous value for script rollback.")
+	}
 	var writeErr error
 	if decoded.DB != nil && name == "volume" {
 		if old == nil || readErr != nil {

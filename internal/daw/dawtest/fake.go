@@ -477,3 +477,13 @@ func (f *Fake) ReadVolumeDB(track int, timeout time.Duration) (float64, error) {
 	}
 	return daw.VolumeDB(v.(float64)), nil
 }
+
+// Export returns an independent copy of the complete simulated session.
+func (f *Fake) Export() (Session, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	data, _ := json.Marshal(f.session)
+	var session Session
+	_ = json.Unmarshal(data, &session)
+	return session, f.playing
+}

@@ -18,7 +18,7 @@ Before every mixer write (`setParam`), send write (`sendLevel`), or plugin param
 
 `GroupWrites(ctx)` groups all writes within one agent turn via `Orchestrator.SendContext`, one applied preview plan via `Orchestrator.Apply`, or one Code Mode `RunScript` execution from commit `0bcf48f`. `mcpserver` isolates journals per MCP client connection using `UndoSession` (`s.journals` keyed by `request.Session`) and groups consecutive host calls carrying `_meta["tonelab/script-id"]` via `ScriptWrites`. On `*daw.FLStudio` and inside an MCP `UndoSession`, `Tools.undo` returns `nothing_to_undo` when the journal is empty and leaves FL Studio's global undo stack untouched.
 
-Standalone direct-button `AgentService.Undo()` in the desktop app (`internal/app/agentservice.go`) and `tonelab-cli undo` / `/undo` (`cmd/tonelab-cli`) still invoke `daw.Undo()` (`general.undoUp()`) directly as a DAW-level undo button.
+The undo button in the desktop app and `tonelab-cli undo` go through the same journal. They used to call FL's own undo directly; that was found while writing this postmortem and fixed in the same week.
 
 ## Regression protection
 

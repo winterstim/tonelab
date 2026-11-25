@@ -893,3 +893,13 @@ func (o *Orchestrator) Apply(plan []PlannedCall) Response {
 
 // ShareCosts includes both live and preview turns in the same session total.
 func (o *Orchestrator) ShareCosts(other *Orchestrator) { o.costs = other.costs }
+
+// Undo takes back the last change Tonelab recorded, through the same journal
+// the agent and the MCP server use. It is the path for an undo button, which
+// must not fall back to the DAW's own history when Tonelab has a record.
+func (o *Orchestrator) Undo(ctx context.Context) Result {
+	if o.tools == nil {
+		return failure("not_supported", "No DAW is connected.")
+	}
+	return o.tools.undo(ctx)
+}
