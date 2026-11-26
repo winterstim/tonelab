@@ -1,6 +1,7 @@
 package agent_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -158,7 +159,7 @@ func call(t *testing.T, tools *agent.Tools, name, args string) agent.Result {
 func TestParameterAccessIsTwoGenericTools(t *testing.T) {
 	tools := agent.NewTools(newFakeDAW())
 
-	defs := tools.Definitions()
+	defs := tools.AgentDefinitions()
 
 	names := map[string]bool{}
 	for _, def := range defs {
@@ -170,30 +171,6 @@ func TestParameterAccessIsTwoGenericTools(t *testing.T) {
 	for _, want := range []string{"get_param", "set_param", "list_tracks", "undo"} {
 		if !names[want] {
 			t.Errorf("expected a %s tool, got %v", want, names)
-		}
-	}
-	if len(defs) != 4 {
-		t.Fatalf("expected exactly those 4 tools, got %d: %v", len(defs), names)
-	}
-}
-
-// param_name stays a free string in the schema, so the valid names
-// reach the model through the description instead, taken from the backend so
-// no second list exists to drift.
-func TestDescriptionsListTheBackendsOwnParameters(t *testing.T) {
-	backend := newFakeDAW()
-	backend.params = append(backend.params, daw.Parameter{Name: "wobble", Kind: daw.Numeric, Readable: true})
-	tools := agent.NewTools(backend)
-
-	for _, def := range tools.Definitions() {
-		if def.Name == "list_tracks" || def.Name == "undo" {
-			continue // describes or reverses the project, not a parameter
-		}
-		if !strings.Contains(def.Description, "wobble") {
-			t.Errorf("%s description does not mention the backend's own parameter: %q", def.Name, def.Description)
-		}
-		if strings.Contains(def.InputSchemaJSON(), "wobble") {
-			t.Errorf("%s schema hardcodes a parameter name, which the design rules out", def.Name)
 		}
 	}
 }
@@ -334,7 +311,7 @@ func TestMalformedCallsStayStructured(t *testing.T) {
 func TestSchemaAndValidationAgreeOnRequiredFields(t *testing.T) {
 	tools := agent.NewTools(newFakeDAW())
 
-	for _, def := range tools.Definitions() {
+	for _, def := range tools.AgentDefinitions() {
 		var schema struct {
 			Required []string `json:"required"`
 		}
@@ -503,12 +480,12 @@ func TestTrackNamesReachTheModelAsData(t *testing.T) {
 // a tool that always fails is worse than one that is absent.
 func TestListTracksIsOfferedOnlyWhenSupported(t *testing.T) {
 	withNames := agent.NewTools(newFakeDAW())
-	if !offers(withNames.Definitions(), "list_tracks") {
+	if !offers(withNames.AgentDefinitions(), "list_tracks") {
 		t.Error("a backend that can list tracks should offer the tool")
 	}
 
 	withoutNames := agent.NewTools(&numbersOnlyDAW{fakeDAW: newFakeDAW()})
-	if offers(withoutNames.Definitions(), "list_tracks") {
+	if offers(withoutNames.AgentDefinitions(), "list_tracks") {
 		t.Error("a backend that cannot list tracks must not offer the tool")
 	}
 }
@@ -809,10 +786,10 @@ func TestUndoAsksTheDAWToReverse(t *testing.T) {
 // Offered only where it works, since a tool that always fails wastes a turn
 // and teaches the model nothing.
 func TestUndoIsOfferedOnlyWhenSupported(t *testing.T) {
-	if !offers(agent.NewTools(newFakeDAW()).Definitions(), "undo") {
+	if !offers(agent.NewTools(newFakeDAW()).AgentDefinitions(), "undo") {
 		t.Error("a backend that can undo should offer the tool")
 	}
-	if offers(agent.NewTools(&noUndoDAW{fakeDAW: newFakeDAW()}).Definitions(), "undo") {
+	if offers(agent.NewTools(&noUndoDAW{fakeDAW: newFakeDAW()}).AgentDefinitions(), "undo") {
 		t.Error("a backend that cannot undo must not offer the tool")
 	}
 }
@@ -829,23 +806,24 @@ func TestEffectMatchesWhatPreviewDisarms(t *testing.T) {
 	tools := agent.NewPreviewTools(backend)
 	tools.EnableSearch(&fakeSearch{hits: []search.Hit{{Title: "Amp settings", URL: "https://example.com/amp"}}})
 	arguments := map[string]string{
-		"get_param":    `{"track_id": 1, "param_name": "volume"}`,
-		"set_param":    `{"track_id": 1, "param_name": "volume", "value": 0.5}`,
-		"undo":         `{}`,
-		"list_tracks":  `{}`,
-		"list_fx":      `{"track_id": 1}`,
-		"find_params":  `{"track_id": 1, "query": "reverb mix"}`,
-		"get_fx_param": `{"track_id": 1, "fx_id": 1, "param_id": 1}`,
-		"set_fx_param": `{"track_id": 1, "fx_id": 1, "param_id": 1, "value": 0.5}`,
-		"search":       `{"query": "amp settings"}`,
-		"fetch_page":   `{"url": "https://example.com/elsewhere"}`,
+		"play": `{}`, "stop": `{}`, "transport_state": `{}`,
+		"get_param":          `{"track_id": 1, "param_name": "volume"}`,
+		"set_param":          `{"track_id": 1, "param_name": "volume", "value": 0.5}`,
+		"undo":               `{}`,
+		"list_tracks":        `{}`,
+		"list_fx":            `{"track_id": 1}`,
+		"list_plugin_params": `{"track_id": 1, "fx_id": 1}`,
+		"get_plugin_param":   `{"track_id": 1, "fx_id": 1, "name": "Input Gain"}`,
+		"set_plugin_param":   `{"track_id": 1, "fx_id": 1, "name": "Input Gain", "value": 0.5}`,
+		"search":             `{"query": "amp settings"}`,
+		"fetch_page":         `{"url": "https://example.com/elsewhere"}`,
 	}
-	for _, definition := range tools.Definitions() {
+	for _, definition := range tools.AgentDefinitions() {
 		args, ok := arguments[definition.Name]
 		if !ok {
 			t.Fatalf("no arguments for %s: add them here, with its Effect", definition.Name)
 		}
-		_, planned := call(t, tools, definition.Name, args).Value.(agent.Planned)
+		_, planned := invokePreview(tools, definition, args).Value.(agent.Planned)
 		if planned != (definition.Effect != agent.Reads) {
 			t.Errorf("%s: Effect %d, but preview planned it: %v", definition.Name, definition.Effect, planned)
 		}
@@ -856,4 +834,11 @@ func TestEffectMatchesWhatPreviewDisarms(t *testing.T) {
 	if len(backend.setCalls) != 0 || len(backend.fxValues) != 0 || backend.undos != 0 {
 		t.Fatal("a preview must not reach the DAW")
 	}
+}
+
+func invokePreview(tools *agent.Tools, definition agent.Tool, args string) agent.Result {
+	if definition.Web {
+		return tools.Call(definition.Name, json.RawMessage(args))
+	}
+	return tools.CallMCP(context.Background(), definition.Name, json.RawMessage(args))
 }

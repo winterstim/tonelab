@@ -132,3 +132,21 @@ func (t *Tools) WriteFX(ctx context.Context, track, fx, param int, name string, 
 	}
 	return nil
 }
+
+// WriteGroup lets a serialized caller reuse one journal group across calls.
+type WriteGroup struct{ group undoGroup }
+
+func (g *WriteGroup) Context(ctx context.Context) context.Context {
+	return context.WithValue(ctx, journalKey{}, &g.group)
+}
+
+// Recorded reports whether the call added an entry to this group.
+func (s *UndoSession) Recorded(g *WriteGroup, call func()) bool {
+	s.journal.mu.Lock()
+	before := len(g.group.entries)
+	s.journal.mu.Unlock()
+	call()
+	s.journal.mu.Lock()
+	defer s.journal.mu.Unlock()
+	return len(g.group.entries) > before
+}

@@ -384,7 +384,7 @@ func TestMCPAndCodeModePreserveUnitsRemoveSendTransportAndJournal(t *testing.T) 
 		t.Fatalf("run_script failed: %+v", res.Error)
 	}
 	snap := fake.Snapshot()
-	if snap["Vocals/pan"] != 0.5 || snap["Guitar/fx:Reverb:Mix"] != 0.2 || snap["Guitar/send:Vocals"] != 0.0 {
+	if snap["Vocals/pan"] != 0.75 || snap["Guitar/fx:Reverb:Mix"] != 0.2 || snap["Guitar/send:Vocals"] != 0.0 {
 		t.Fatalf("unexpected snapshot after run_script: %+v", snap)
 	}
 	outBytes, _ := json.Marshal(res.Value)
@@ -397,7 +397,7 @@ func TestMCPAndCodeModePreserveUnitsRemoveSendTransportAndJournal(t *testing.T) 
 		t.Fatal("undo after run_script failed")
 	}
 	reverted := fake.Snapshot()
-	if reverted["Vocals/volume"] != 0.75 || reverted["Vocals/pan"] != 0.0 || reverted["Guitar/fx:Reverb:Mix"] != 0.5 {
+	if reverted["Vocals/volume"] != 0.75 || reverted["Vocals/pan"] != 0.5 || reverted["Guitar/fx:Reverb:Mix"] != 0.5 {
 		t.Fatalf("single undo did not revert all script writes: %+v", reverted)
 	}
 }

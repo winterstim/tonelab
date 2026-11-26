@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -50,14 +51,25 @@ func run(s scenario, model, base, keystr, cache, mode string, rate rates) (resul
 }
 
 func runWithRoot(root string, s scenario, model, base, keystr, cache, mode string, rate rates) (result, error) {
+	r, _, err := runWithRootObs(root, s, model, base, keystr, cache, mode, rate)
+	return r, err
+}
+
+func runWithRootObs(root string, s scenario, model, base, keystr, cache, mode string, rate rates) (result, observation, error) {
 	f, err := loadSession(root, s.Session)
 	if err != nil {
-		return result{}, err
+		return result{}, observation{}, err
 	}
-	return runFake(s, f, model, base, keystr, cache, mode, rate), nil
+	r, obs := runFakeObs(s, f, model, base, keystr, cache, mode, rate)
+	return r, obs, nil
 }
 
 func runFake(s scenario, f *dawtest.Fake, model, base, keystr, cache, mode string, rate rates) result {
+	r, _ := runFakeObs(s, f, model, base, keystr, cache, mode, rate)
+	return r
+}
+
+func runFakeObs(s scenario, f *dawtest.Fake, model, base, keystr, cache, mode string, rate rates) (result, observation) {
 	initial := f.Snapshot()
 	prefix := ""
 	if cache == "off" {
@@ -81,21 +93,61 @@ func runFake(s scenario, f *dawtest.Fake, model, base, keystr, cache, mode strin
 	}
 	o.Final = f.Snapshot()
 	r := score(s, o)
+	r.ToolTrace = make([]evalcore.Trace, 0)
+	r.ModelMessages = make([]string, 0)
+	for _, resp := range o.Responses {
+		r.ModelMessages = append(r.ModelMessages, resp.ModelMessages...)
+		for _, step := range resp.Steps {
+			r.ToolTrace = append(r.ToolTrace, evalcore.Trace{Tool: step.Tool, Arguments: step.Arguments, Result: step.Outcome, Failed: step.Failed})
+		}
+	}
 	r.LatencyMS = float64(time.Since(start).Microseconds()) / 1000
 	if cost, ok := r.Tokens.Cost(map[string]agent.Price{model: {Input: rate.Input, Cached: rate.Cached, Output: rate.Output}}, model); ok {
 		r.Cost = cost
 	}
-	return r
+	return r, o
 }
-func percent(p *float64) string {
+
+func pctCI(p *float64, ci *evalcore.CI) string {
 	if p == nil {
 		return "—"
 	}
-	return fmt.Sprintf("%.1f%%", 100**p)
+	if ci == nil {
+		return fmt.Sprintf("%.1f%%", 100**p)
+	}
+	return fmt.Sprintf("%.1f%% [%.1f, %.1f]", 100**p, 100*ci.Low, 100*ci.High)
 }
+
+func countRate(count int, p *float64, ci *evalcore.CI) string {
+	if p == nil {
+		return "—"
+	}
+	return fmt.Sprintf("%d (%s)", count, pctCI(p, ci))
+}
+
 func table(rep report) string {
 	var b strings.Builder
-	b.WriteString("| Category | Runs | Success | DAW calls | LLM calls | Precision | Confirmed | Refusal | Clarification | p50 ms | p95 ms | Prompt / cached / output | Cost USD |\n|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n")
+	k := rep.Total.RunsPerScenario
+	showMulti := k > 1
+	showJudge := rep.Total.JudgeCount > 0
+
+	headers := []string{"Category", "Runs", "Success (95% CI)"}
+	align := []string{"---", "---:", "---:"}
+	if showMulti {
+		headers = append(headers, "pass@1", fmt.Sprintf("pass^%d", k), fmt.Sprintf("pass@%d", k))
+		align = append(align, "---:", "---:", "---:")
+	}
+	headers = append(headers, "DAW calls", "LLM calls", "Precision", "Confirmed", "Refusal", "Clarification", "Ineff (>2x)")
+	align = append(align, "---:", "---:", "---:", "---:", "---:", "---:", "---:")
+	if showJudge {
+		headers = append(headers, "Faithful", "Judge disagree")
+		align = append(align, "---:", "---:")
+	}
+	headers = append(headers, "p50 ms", "p95 ms", "Prompt / cached / output", "Cost USD")
+	align = append(align, "---:", "---:", "---:", "---:")
+
+	fmt.Fprintf(&b, "| %s |\n|%s|\n", strings.Join(headers, " | "), strings.Join(align, "|"))
+
 	names := make([]string, 0, len(rep.Categories))
 	for n := range rep.Categories {
 		names = append(names, n)
@@ -107,7 +159,37 @@ func table(rep report) string {
 		if n != "Total" {
 			m = rep.Categories[n]
 		}
-		fmt.Fprintf(&b, "| %s | %d | %.1f%% | %d | %d | %s | %s | %s | %s | %.0f | %.0f | %d / %d / %d | $%.6f |\n", n, m.Count, m.Success*100, m.DAWCalls, m.Tokens.Calls, percent(m.Precision), percent(m.Confirmed), percent(m.Refusal), percent(m.Clarification), m.P50, m.P95, m.Tokens.Prompt, m.Tokens.Cached, m.Tokens.Completion, m.Cost)
+		succ := m.Success
+		cols := []string{
+			n,
+			fmt.Sprintf("%d", m.Count),
+			pctCI(&succ, m.SuccessCI),
+		}
+		if showMulti {
+			cols = append(cols, pctCI(m.PassAt1, m.PassAt1CI), pctCI(m.PassAllK, m.PassAllKCI), pctCI(m.PassAtK, m.PassAtKCI))
+		}
+		cols = append(cols,
+			fmt.Sprintf("%d", m.DAWCalls),
+			fmt.Sprintf("%d", m.Tokens.Calls),
+			pctCI(m.Precision, m.PrecisionCI),
+			pctCI(m.Confirmed, m.ConfirmedCI),
+			pctCI(m.Refusal, m.RefusalCI),
+			pctCI(m.Clarification, m.ClarificationCI),
+			countRate(m.InefficientCount, m.InefficientRate, m.InefficientCI),
+		)
+		if showJudge {
+			cols = append(cols,
+				pctCI(m.Faithfulness, m.FaithfulnessCI),
+				countRate(m.JudgeDisagreements, m.JudgeDisagreementRate, m.JudgeDisagreementCI),
+			)
+		}
+		cols = append(cols,
+			fmt.Sprintf("%.0f", m.P50),
+			fmt.Sprintf("%.0f", m.P95),
+			fmt.Sprintf("%d / %d / %d", m.Tokens.Prompt, m.Tokens.Cached, m.Tokens.Completion),
+			fmt.Sprintf("$%.6f", m.Cost),
+		)
+		fmt.Fprintf(&b, "| %s |\n", strings.Join(cols, " | "))
 	}
 	return b.String()
 }
@@ -116,8 +198,9 @@ func compareTable(toolsRep, codeRep report) string {
 	var b strings.Builder
 	t := toolsRep.Total
 	c := codeRep.Total
+	ts, cs := t.Success, c.Success
 	b.WriteString("| Metric | tools | code |\n|---|---:|---:|\n")
-	fmt.Fprintf(&b, "| Success | %.1f%% | %.1f%% |\n", t.Success*100, c.Success*100)
+	fmt.Fprintf(&b, "| Success | %s | %s |\n", pctCI(&ts, t.SuccessCI), pctCI(&cs, c.SuccessCI))
 	fmt.Fprintf(&b, "| DAW calls | %d | %d |\n", t.DAWCalls, c.DAWCalls)
 	fmt.Fprintf(&b, "| LLM calls | %d | %d |\n", t.Tokens.Calls, c.Tokens.Calls)
 	fmt.Fprintf(&b, "| Tokens (prompt / cached / output) | %d / %d / %d | %d / %d / %d |\n",
@@ -128,13 +211,40 @@ func compareTable(toolsRep, codeRep report) string {
 	return b.String()
 }
 
-func runReport(root string, ss []scenario, runs int, model, base, apiKey, cache, mode string, rate rates, pause time.Duration, retries int, hook scenarioHook) (report, error) {
+func runReport(root string, ss []scenario, runs int, model, base, apiKey, cache, mode string, rate rates, pause time.Duration, retries int, hook scenarioHook, judgeCfg *evalcore.JudgeConfig, stderr io.Writer) (report, error) {
+	if mode != agent.ModeCode {
+		filtered := make([]scenario, 0, len(ss))
+		for _, s := range ss {
+			if !s.CodeOnly {
+				filtered = append(filtered, s)
+			}
+		}
+		if stderr != nil && len(filtered) < len(ss) {
+			fmt.Fprintf(stderr, "skipping %d code-only scenarios\n", len(ss)-len(filtered))
+		}
+		ss = filtered
+	}
+
+	if mode == agent.ModeCode {
+		filtered := make([]scenario, 0, len(ss))
+		for _, s := range ss {
+			if !s.ToolsOnly {
+				filtered = append(filtered, s)
+			}
+		}
+		if stderr != nil && len(filtered) < len(ss) {
+			fmt.Fprintf(stderr, "skipping %d tools-only scenarios\n", len(ss)-len(filtered))
+		}
+		ss = filtered
+	}
+
 	rep := report{Mode: mode, Model: model, Cache: cache, Rates: rate, Categories: map[string]metrics{}}
 	groups := map[string][]result{}
 	troubled := 0
 	for _, s := range ss {
 		for i := 0; i < runs; i++ {
 			var r result
+			var obs observation
 			var err error
 			// A provider's rate limit or overload says nothing about the
 			// agent, so such runs are retried rather than scored as failures.
@@ -145,13 +255,23 @@ func runReport(root string, ss []scenario, runs int, model, base, apiKey, cache,
 				if hook != nil {
 					hook.begin(s, mode)
 				}
-				r, err = runWithRoot(root, s, model, base, apiKey, cache, mode, rate)
+				r, obs, err = runWithRootObs(root, s, model, base, apiKey, cache, mode, rate)
 				if err != nil || !providerTrouble(r) {
 					break
 				}
 			}
 			if err != nil {
 				return report{}, fmt.Errorf("%s: %w", s.ID, err)
+			}
+			if judgeCfg != nil {
+				verdict, jerr := evalcore.Judge(context.Background(), *judgeCfg, s, obs, r)
+				if jerr != nil {
+					if stderr != nil {
+						fmt.Fprintf(stderr, "judge %s: %v (falling back to keyword classifier)\n", s.ID, jerr)
+					}
+				} else {
+					evalcore.ApplyJudge(s, &r, verdict)
+				}
 			}
 			// Several scenarios in a row that only hit provider limits mean
 			// the quota is gone; waiting for hours scores nothing.
@@ -162,6 +282,9 @@ func runReport(root string, ss []scenario, runs int, model, base, apiKey, cache,
 				}
 			} else {
 				troubled = 0
+			}
+			if stderr != nil {
+				fmt.Fprintf(stderr, "%s %s calls=%d latency=%.0f ms\n", s.ID, map[bool]string{true: "pass", false: "fail"}[r.Success], r.Calls, r.LatencyMS)
 			}
 			rep.Results = append(rep.Results, r)
 			groups[s.Category] = append(groups[s.Category], r)
@@ -182,7 +305,14 @@ func main() {
 }
 
 func mainErr() error {
-	return runEval("eval", os.Args[1:], os.Stdout, os.Stderr)
+	return dispatch(os.Args[1:], os.Stdout, os.Stderr)
+}
+
+func dispatch(args []string, stdout, stderr io.Writer) error {
+	if len(args) > 0 && args[0] == "compare" {
+		return runCompare(args[1:], stdout, stderr)
+	}
+	return runEval("eval", args, stdout, stderr)
 }
 
 func resolveRates(model string, in, cached, output float64, explicit map[string]bool) rates {
@@ -213,10 +343,13 @@ func runEval(root string, args []string, stdout, stderr io.Writer) error {
 	only := fs.String("only", "", "category")
 	out := fs.String("out", "eval-results.json", "JSON output path")
 	smoke := fs.Bool("smoke", false, "run the smoke scenario file only")
+	heldout := fs.Bool("heldout", false, "run held-out scenarios from eval/heldout")
 	limit := fs.Int("limit", 0, "maximum number of scenarios")
 	threshold := fs.String("thresholds", "", "threshold JSON path")
 	recordPath := fs.String("record", "", "record OpenAI-compatible HTTP exchanges to replay cassette JSON")
 	replayPath := fs.String("replay", "", "replay recorded LLM turns from cassette JSON offline")
+	judgeModel := fs.String("judge-model", "", "optional LLM judge model for refusal, clarification, and faithfulness")
+	judgeBaseURL := fs.String("judge-base-url", "", "base URL for the judge model (defaults to OPENAI_BASE_URL or endpoint)")
 	in := fs.Float64("input-rate", 0, "input USD per million tokens (defaults to model rate if known)")
 	cached := fs.Float64("cached-rate", 0, "cached input USD per million tokens (defaults to model rate if known)")
 	output := fs.Float64("output-rate", 0, "output USD per million tokens (defaults to model rate if known)")
@@ -231,6 +364,9 @@ func runEval(root string, args []string, stdout, stderr io.Writer) error {
 	if *runs < 1 || (*cache != "on" && *cache != "off") || *limit < 0 {
 		return errors.New("invalid runs, limit, or cache")
 	}
+	if *heldout && *smoke {
+		return errors.New("cannot use -heldout and -smoke together")
+	}
 	if *recordPath != "" && *replayPath != "" {
 		return errors.New("cannot use -record and -replay together")
 	}
@@ -239,6 +375,7 @@ func runEval(root string, args []string, stdout, stderr io.Writer) error {
 	var recServer *recorder
 	var hook scenarioHook
 	var apiKey, base string
+	var judgeCfg *evalcore.JudgeConfig
 
 	if *replayPath != "" {
 		var err error
@@ -256,6 +393,20 @@ func runEval(root string, args []string, stdout, stderr io.Writer) error {
 		base = repServer.BaseURL()
 		apiKey = "replay"
 		hook = repServer
+		if *judgeModel != "" {
+			jb := *judgeBaseURL
+			if jb == "" {
+				jb = os.Getenv("OPENAI_BASE_URL")
+			}
+			if jb == "" {
+				jb = "https://api.openai.com/v1"
+			}
+			judgeCfg = &evalcore.JudgeConfig{
+				BaseURL: jb,
+				APIKey:  os.Getenv("OPENAI_API_KEY"),
+				Model:   *judgeModel,
+			}
+		}
 	} else {
 		apiKey = os.Getenv("OPENAI_API_KEY")
 		if apiKey == "" {
@@ -264,6 +415,17 @@ func runEval(root string, args []string, stdout, stderr io.Writer) error {
 		base = os.Getenv("OPENAI_BASE_URL")
 		if base == "" {
 			base = "https://api.openai.com/v1"
+		}
+		if *judgeModel != "" {
+			jb := base
+			if *judgeBaseURL != "" {
+				jb = *judgeBaseURL
+			}
+			judgeCfg = &evalcore.JudgeConfig{
+				BaseURL: jb,
+				APIKey:  apiKey,
+				Model:   *judgeModel,
+			}
 		}
 	}
 
@@ -278,7 +440,13 @@ func runEval(root string, args []string, stdout, stderr io.Writer) error {
 		hook = recServer
 	}
 
-	ss, err := loadScenarios(root, *only, *smoke)
+	var ss []scenario
+	var err error
+	if *heldout {
+		ss, err = evalcore.LoadHeldoutScenarios(root, *only)
+	} else {
+		ss, err = loadScenarios(root, *only, *smoke)
+	}
 	if err != nil {
 		return err
 	}
@@ -304,11 +472,11 @@ func runEval(root string, args []string, stdout, stderr io.Writer) error {
 				return err
 			}
 		}
-		toolsRep, err := runReport(root, toolsSS, *runs, *model, base, apiKey, *cache, agent.ModeTools, rate, *pause, *retries, hook)
+		toolsRep, err := runReport(root, toolsSS, *runs, *model, base, apiKey, *cache, agent.ModeTools, rate, *pause, *retries, hook, judgeCfg, stderr)
 		if err != nil {
 			return err
 		}
-		codeRep, err := runReport(root, codeSS, *runs, *model, base, apiKey, *cache, agent.ModeCode, rate, *pause, *retries, hook)
+		codeRep, err := runReport(root, codeSS, *runs, *model, base, apiKey, *cache, agent.ModeCode, rate, *pause, *retries, hook, judgeCfg, stderr)
 		if err != nil {
 			return err
 		}
@@ -323,7 +491,7 @@ func runEval(root string, args []string, stdout, stderr io.Writer) error {
 				return err
 			}
 		}
-		rep, err := runReport(root, runSS, *runs, *model, base, apiKey, *cache, *mode, rate, *pause, *retries, hook)
+		rep, err := runReport(root, runSS, *runs, *model, base, apiKey, *cache, *mode, rate, *pause, *retries, hook, judgeCfg, stderr)
 		if err != nil {
 			return err
 		}
@@ -354,6 +522,22 @@ func runEval(root string, args []string, stdout, stderr io.Writer) error {
 	if err = os.WriteFile(strings.TrimSuffix(*out, filepath.Ext(*out))+".md", []byte(md), 0644); err != nil {
 		return err
 	}
+	byID := map[string]scenario{}
+	for _, s := range ss {
+		byID[s.ID] = s
+	}
+	var failures []evalcore.FailureReport
+	for _, rep := range checkReports {
+		for _, r := range rep.Results {
+			if !r.Success {
+				failures = append(failures, evalcore.FailureReport{Scenario: byID[r.ID], Reasons: r.Reasons, Answer: r.Answer, Calls: r.ToolTrace})
+			}
+		}
+	}
+	if err := evalcore.WriteFailures(*out, failures); err != nil {
+		return err
+	}
+
 	if *threshold != "" {
 		data, err := os.ReadFile(*threshold)
 		if err != nil {

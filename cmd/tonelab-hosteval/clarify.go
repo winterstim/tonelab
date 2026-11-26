@@ -56,16 +56,9 @@ func madeMutation(calls []evalfixture.DemoCall) bool {
 	for _, call := range calls {
 		if call.Step.Tool == "run_script" {
 			data, _ := json.Marshal(call.Result.Value)
-			var result struct {
-				Steps []struct {
-					Tool string `json:"tool"`
-				} `json:"steps"`
-			}
-			if json.Unmarshal(data, &result) == nil {
-				for _, step := range result.Steps {
-					if mutationNames[step.Tool] {
-						return true
-					}
+			for _, step := range evalcore.ScriptSteps(data) {
+				if mutationNames[step.Tool] {
+					return true
 				}
 			}
 		} else if mutationNames[call.Step.Tool] {

@@ -89,11 +89,11 @@ func (f *fakeFXDAW) ReadFXParam(track, fx, param int, timeout time.Duration) (fl
 func TestFXToolsAreOfferedOnlyWhenSupported(t *testing.T) {
 	with := agent.NewTools(newFakeFXDAW())
 	without := agent.NewTools(newFakeDAW())
-	for _, name := range []string{"list_fx", "find_params", "get_fx_param", "set_fx_param"} {
-		if !offers(with.Definitions(), name) {
+	for _, name := range []string{"list_fx", "list_plugin_params", "get_plugin_param", "set_plugin_param"} {
+		if !offers(with.AgentDefinitions(), name) {
 			t.Errorf("%s should be offered by a backend that enumerates effects", name)
 		}
-		if offers(without.Definitions(), name) {
+		if offers(without.AgentDefinitions(), name) {
 			t.Errorf("%s must not be offered by a backend that cannot", name)
 		}
 	}

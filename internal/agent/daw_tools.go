@@ -51,7 +51,7 @@ func (t *Tools) MCPDefinitions() []Tool {
 		Tool{
 			Name:        "set_param",
 			Effect:      Changes,
-			Description: "Set volume using value (0 to 1) or db (-100 to +5.6). Set pan using value (0 to 1, center 0.5) or percent (-100 to +100, center 0). Mute and solo use booleans.",
+			Description: "Set volume using value (0 to 1) or db (-100 to +5.6). For decibels pass db directly. FL uses a nonlinear fader, so do not convert decibels yourself. Set pan using value (0 to 1, center 0.5) or percent (-100 to +100, center 0). Mute and solo use booleans.",
 			ReturnType:  "{ track: number; param: string; requested: number | boolean; confirmed?: number | boolean; read_back?: { value: number; db: number; db_estimated?: boolean }; note?: string }",
 			InputSchema: map[string]any{
 				"type": "object",
@@ -99,53 +99,52 @@ func (t *Tools) MCPDefinitions() []Tool {
 				"required":   []string{"track_id"},
 			},
 		})
+		definitions = append(definitions,
+			Tool{
+				Name:        "list_plugin_params",
+				Description: "List the named parameters of a plugin.",
+				Effect:      Reads,
+				ReturnType:  `Array<{ number: number; name: string; kind?: string; steps?: number }>`,
+				InputSchema: map[string]any{
+					"type":       "object",
+					"properties": map[string]any{"track_id": trackProp, "fx_id": fxProp},
+					"required":   []string{"track_id", "fx_id"},
+				},
+			},
+			Tool{
+				Name:        "get_plugin_param",
+				Description: "Read a plugin parameter by exact name. Returns a normalized value.",
+				Effect:      Reads,
+				ReturnType:  "number",
+				InputSchema: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"track_id": trackProp,
+						"fx_id":    fxProp,
+						"name":     map[string]any{"type": "string", "minLength": 1},
+					},
+					"required": []string{"track_id", "fx_id", "name"},
+				},
+			},
+			Tool{
+				Name:        "set_plugin_param",
+				Description: "Set a plugin parameter by exact name to a normalized value from 0 to 1. \"Set Size to half\" or \"Decay to 70%\" names the target value (0.5, 0.7), not a fraction of the current one.",
+				Effect:      Changes,
+				ReturnType:  "{ track: number; fx_id: number; fx_name: string; param_id: number; name: string; requested: number; confirmed?: number; note?: string }",
+				InputSchema: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"track_id": trackProp,
+						"fx_id":    fxProp,
+						"name":     map[string]any{"type": "string", "minLength": 1},
+						"value":    map[string]any{"type": "number", "minimum": 0, "maximum": 1},
+					},
+					"required": []string{"track_id", "fx_id", "name", "value"},
+				},
+			},
+		)
+
 	}
-
-	definitions = append(definitions,
-		Tool{
-			Name:        "list_plugin_params",
-			Description: "List the named parameters of a plugin.",
-			Effect:      Reads,
-			ReturnType:  `Array<{ number: number; name: string; kind?: string; steps?: number }>`,
-			InputSchema: map[string]any{
-				"type":       "object",
-				"properties": map[string]any{"track_id": trackProp, "fx_id": fxProp},
-				"required":   []string{"track_id", "fx_id"},
-			},
-		},
-		Tool{
-			Name:        "get_plugin_param",
-			Description: "Read a plugin parameter by exact name. Returns a normalized value.",
-			Effect:      Reads,
-			ReturnType:  "number",
-			InputSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"track_id": trackProp,
-					"fx_id":    fxProp,
-					"name":     map[string]any{"type": "string", "minLength": 1},
-				},
-				"required": []string{"track_id", "fx_id", "name"},
-			},
-		},
-		Tool{
-			Name:        "set_plugin_param",
-			Description: "Set a plugin parameter by exact name to a normalized value from 0 to 1.",
-			Effect:      Changes,
-			ReturnType:  "{ track: number; fx_id: number; fx_name: string; param_id: number; name: string; requested: number; confirmed?: number; note?: string }",
-			InputSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"track_id": trackProp,
-					"fx_id":    fxProp,
-					"name":     map[string]any{"type": "string", "minLength": 1},
-					"value":    map[string]any{"type": "number", "minimum": 0, "maximum": 1},
-				},
-				"required": []string{"track_id", "fx_id", "name", "value"},
-			},
-		},
-	)
-
 	if _, err := daw.FindParameter(t.daw, "send"); err == nil {
 		definitions = append(definitions, sendDefinitions()...)
 	}
@@ -177,7 +176,7 @@ func (t *Tools) MCPDefinitions() []Tool {
 	if _, ok := t.daw.(reverser); ok {
 		definitions = append(definitions, Tool{
 			Name:        "undo",
-			Description: "Reverse the DAW's last change.",
+			Description: "Reverse your last request as a whole. One call undoes every change that request made; call it again only to go back one more request.",
 			Effect:      Reverts,
 			ReturnType:  "{ restored?: Array<{ track: number; param: string; value: any }>; confirmed?: boolean; requested?: string; note?: string }",
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},

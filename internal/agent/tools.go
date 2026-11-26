@@ -172,89 +172,11 @@ func NewPreviewTools(client daw.Client) *Tools {
 	return &Tools{daw: client, dryRun: true}
 }
 
-// Definitions describes the two generic tools. param_name stays a
-// free string in the schema, since an enum there would be the hardcoding that
-// decision exists to avoid; the currently valid names reach the model through
-// the description instead, read from the backend.
-func (t *Tools) Definitions() []Tool {
-	known := t.parameterNames()
-
-	definitions := []Tool{
-		{
-			Name: "get_param",
-			Description: fmt.Sprintf(
-				"Read a track parameter. Names: %s.",
-				known),
-			InputSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"track_id":   map[string]any{"type": "integer", "minimum": 1},
-					"param_name": map[string]any{"type": "string"},
-				},
-				"required": []string{"track_id", "param_name"},
-			},
-		},
-		{
-			Name:   "set_param",
-			Effect: Changes,
-			Description: fmt.Sprintf(
-				"Set a track parameter. Numbers are 0.0 to 1.0, never dB or Hz; on/off ones take true or false. Names: %s.",
-				known),
-			InputSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"track_id":   map[string]any{"type": "integer", "minimum": 1},
-					"param_name": map[string]any{"type": "string"},
-					// A type union rather than oneOf, which was measured
-					// against a live model: given oneOf it answered "true"
-					// as a string and misnamed the parameter, and given
-					// this it answered correctly. Coercion still stands
-					// behind it, since a schema only advises.
-					"value": map[string]any{
-						"type":        []string{"number", "boolean"},
-						"minimum":     0,
-						"maximum":     1,
-						"description": "0.0 to 1.0, or true/false for on-off.",
-					},
-				},
-				"required": []string{"track_id", "param_name", "value"},
-			},
-		},
-	}
-
-	// Offered only when the backend can answer it. The other tools address
-	// tracks by number, so a user saying "the vocals" is unanswerable without
-	// this, and a tool that always fails is worse than one that is absent.
-	if _, ok := t.daw.(reverser); ok {
-		definitions = append(definitions, Tool{
-			Name:        "undo",
-			Description: "Reverse the DAW's last change.",
-			Effect:      Reverts,
-			InputSchema: map[string]any{
-				"type":       "object",
-				"properties": map[string]any{},
-			},
-		})
-	}
-
-	if _, ok := t.daw.(lister); ok {
-		definitions = append(definitions, Tool{
-			Name:        "list_tracks",
-			Description: "List the project's tracks by number and name.",
-			InputSchema: map[string]any{
-				"type":       "object",
-				"properties": map[string]any{},
-			},
-		})
-	}
-	if _, ok := t.daw.(fxer); ok {
-		definitions = append(definitions, t.fxDefinitions()...)
-	}
+// AgentDefinitions adds configured web tools to the shared DAW catalog.
+func (t *Tools) AgentDefinitions() []Tool {
+	definitions := t.MCPDefinitions()
 	if t.searcher() != nil {
 		definitions = append(definitions, t.searchDefinition(), t.fetchDefinition())
-	}
-	if _, err := daw.FindParameter(t.daw, "send"); err == nil {
-		definitions = append(definitions, sendDefinitions()...)
 	}
 	return definitions
 }

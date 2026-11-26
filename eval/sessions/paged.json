@@ -1,0 +1,466 @@
+{
+  "name": "sparse",
+  "description": "Minimal 3-track FL Studio evaluation session testing long track names and names containing emoji and special characters.",
+  "pan_scale": "fl_native (-1.0 to 1.0, where 0 is center; maps to 0.5 in normalized 0.0-1.0 client coordinates)",
+  "tracks": [
+    {
+      "number": 1,
+      "name": "Master",
+      "volume": 0.8,
+      "pan": 0,
+      "mute": false,
+      "solo": false,
+      "plugins": []
+    },
+    {
+      "number": 2,
+      "name": "Analog Pad Layer Main Chorus Wide Stereo FX Bus Return 01",
+      "volume": 0.72,
+      "pan": 0,
+      "mute": false,
+      "solo": false,
+      "plugins": []
+    },
+    {
+      "number": 3,
+      "name": "🎸 Lead / Synth (v2)!",
+      "volume": 0.76,
+      "pan": 0,
+      "mute": false,
+      "solo": false,
+      "plugins": []
+    },
+    {
+      "number": 4,
+      "name": "Lead 2",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 5,
+      "name": "lead 2",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 6,
+      "name": "Room Microphone 001 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 7,
+      "name": "Room Microphone 002 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 8,
+      "name": "Room Microphone 003 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 9,
+      "name": "Room Microphone 004 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 10,
+      "name": "Room Microphone 005 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 11,
+      "name": "Room Microphone 006 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 12,
+      "name": "Room Microphone 007 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 13,
+      "name": "Room Microphone 008 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 14,
+      "name": "Room Microphone 009 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 15,
+      "name": "Room Microphone 010 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 16,
+      "name": "Room Microphone 011 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 17,
+      "name": "Room Microphone 012 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 18,
+      "name": "Room Microphone 013 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 19,
+      "name": "Room Microphone 014 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 20,
+      "name": "Room Microphone 015 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 21,
+      "name": "Room Microphone 016 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 22,
+      "name": "Room Microphone 017 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 23,
+      "name": "Room Microphone 018 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 24,
+      "name": "Room Microphone 019 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 25,
+      "name": "Room Microphone 020 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 26,
+      "name": "Room Microphone 021 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 27,
+      "name": "Room Microphone 022 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 28,
+      "name": "Room Microphone 023 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 29,
+      "name": "Room Microphone 024 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 30,
+      "name": "Room Microphone 025 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 31,
+      "name": "Room Microphone 026 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 32,
+      "name": "Room Microphone 027 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 33,
+      "name": "Room Microphone 028 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 34,
+      "name": "Room Microphone 029 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 35,
+      "name": "Room Microphone 030 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 36,
+      "name": "Room Microphone 031 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 37,
+      "name": "Room Microphone 032 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 38,
+      "name": "Room Microphone 033 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 39,
+      "name": "Room Microphone 034 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 40,
+      "name": "Room Microphone 035 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 41,
+      "name": "Room Microphone 036 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 42,
+      "name": "Room Microphone 037 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 43,
+      "name": "Room Microphone 038 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 44,
+      "name": "Room Microphone 039 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 45,
+      "name": "Room Microphone 040 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 46,
+      "name": "Room Microphone 041 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 47,
+      "name": "Room Microphone 042 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 48,
+      "name": "Room Microphone 043 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 49,
+      "name": "Room Microphone 044 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 50,
+      "name": "Room Microphone 045 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 51,
+      "name": "Room Microphone 046 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 52,
+      "name": "Room Microphone 047 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 53,
+      "name": "Room Microphone 048 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 54,
+      "name": "Room Microphone 049 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 55,
+      "name": "Room Microphone 050 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 56,
+      "name": "Room Microphone 051 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 57,
+      "name": "Room Microphone 052 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 58,
+      "name": "Room Microphone 053 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 59,
+      "name": "Room Microphone 054 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 60,
+      "name": "Room Microphone 055 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 61,
+      "name": "Room Microphone 056 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 62,
+      "name": "Room Microphone 057 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 63,
+      "name": "Room Microphone 058 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 64,
+      "name": "Room Microphone 059 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 65,
+      "name": "Room Microphone 060 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 66,
+      "name": "Room Microphone 061 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 67,
+      "name": "Room Microphone 062 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 68,
+      "name": "Room Microphone 063 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 69,
+      "name": "Room Microphone 064 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 70,
+      "name": "Room Microphone 065 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 71,
+      "name": "Room Microphone 066 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 72,
+      "name": "Room Microphone 067 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 73,
+      "name": "Room Microphone 068 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 74,
+      "name": "Room Microphone 069 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    },
+    {
+      "number": 75,
+      "name": "Room Microphone 070 Long Take Name",
+      "volume": 0.8,
+      "pan": 0
+    }
+  ]
+}

@@ -89,7 +89,7 @@ func TestIsUnnamedTrackName(t *testing.T) {
 }
 
 func TestSystemPromptsContainRefusalAndGuardrailRules(t *testing.T) {
-	if !strings.Contains(agent.Instructions, "list_tracks") || !strings.Contains(agent.Instructions, "find_params") {
+	if !strings.Contains(agent.Instructions, "list_tracks") || !strings.Contains(agent.Instructions, "list_plugin_params") {
 		t.Fatalf("Instructions must keep tool-mode discovery references, got: %s", agent.Instructions)
 	}
 

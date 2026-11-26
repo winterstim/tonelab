@@ -6,8 +6,8 @@ body:
   - type: input
     id: environment
     attributes:
-      label: macOS & FL Studio version
-      placeholder: e.g. macOS 15.3, FL Studio 2024
+      label: macOS and FL Studio version
+      placeholder: e.g. macOS 27, FL Studio 2026
     validations:
       required: true
   - type: textarea

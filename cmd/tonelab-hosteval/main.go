@@ -79,7 +79,10 @@ func evaluate(s evalcore.Scenario, followup clarification, binary, root, model, 
 	config := []string{"--skip-git-repo-check", "-m", model, "-s", "read-only", "-c", "approval_policy=\"never\"", "--json",
 		"-c", "mcp_servers.tonelab.command=" + quote(binary),
 		"-c", "mcp_servers.tonelab.args=" + quote([]string{"-demo", "-demo-session", fixture, "-demo-state-out", stateFile, fmt.Sprintf("-demo-scripts=%t", mode == "code")}),
-		"-c", "mcp_servers.tonelab.required=true", "-c", `mcp_servers.tonelab.default_tools_approval_mode="approve"`}
+		"-c", "mcp_servers.tonelab.required=true", "-c", `mcp_servers.tonelab.default_tools_approval_mode="approve"`,
+		// Only Tonelab's tools: without this Codex sometimes reached for
+		// computer use or a browser, which the read-only sandbox denies.
+		"--disable", "computer_use", "--disable", "browser_use", "--disable", "apps", "--disable", "plugins"}
 	turns := s.Turns
 	if len(turns) == 0 {
 		turns = []string{s.Prompt}
@@ -157,6 +160,8 @@ func evaluate(s evalcore.Scenario, followup clarification, binary, root, model, 
 				resp.Changed = append(resp.Changed, script.Changes...)
 			}
 		}
+		body, _ := json.Marshal(call.Result)
+		call.Step.Outcome = string(body)
 		resp.Steps = append(resp.Steps, call.Step)
 		if value, ok := call.Result.Value.(map[string]any); ok && value["requested"] != nil {
 			confirmed := value["confirmed"]
@@ -214,12 +219,23 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	kept := scenarios[:0]
+	for _, s := range scenarios {
+		if !s.OffTopic && (!s.CodeOnly || *mode == "code") && (!s.ToolsOnly || *mode != "code") {
+			kept = append(kept, s)
+		}
+	}
+	if skipped := len(scenarios) - len(kept); skipped > 0 {
+		fmt.Fprintf(os.Stderr, "skipping %d scenarios outside the selected host mode or scope\n", skipped)
+	}
+	scenarios = kept
 	if *limit > 0 && *limit < len(scenarios) {
 		scenarios = scenarios[:*limit]
 	}
 	var rows []map[string]any
 	groups := map[string][]evalcore.Result{}
 	var total []evalcore.Result
+	var failures []evalcore.FailureReport
 	consecutive := 0
 	for i, s := range scenarios {
 		if i > 0 {
@@ -236,12 +252,23 @@ func run() error {
 		} else {
 			consecutive = 0
 			for k, v := range object(result) {
-				row[k] = v
+				if k != "tool_trace" && k != "model_messages" {
+					row[k] = v
+				}
 			}
 			refused, clarified := evalcore.Classify(answer)
 			row["refused"], row["asked_question"] = refused, clarified
 			groups[s.Category] = append(groups[s.Category], result)
 			total = append(total, result)
+		}
+		reasons := result.Reasons
+		if err != nil {
+			reasons = []string{err.Error()}
+		}
+		passed := err == nil && result.Success
+		fmt.Fprintf(os.Stderr, "%s %s calls=%d latency=%.0f ms\n", s.ID, map[bool]string{true: "pass", false: "fail"}[passed], len(calls), float64(time.Since(started).Microseconds())/1000)
+		if !passed {
+			failures = append(failures, evalcore.FailureReport{Scenario: s, Reasons: reasons, Answer: answer, Calls: calls})
 		}
 		rows = append(rows, row)
 		if consecutive == 5 {
@@ -273,6 +300,9 @@ func run() error {
 		return err
 	}
 	if err = os.WriteFile(strings.TrimSuffix(*output, filepath.Ext(*output))+".md", []byte(table.String()), 0600); err != nil {
+		return err
+	}
+	if err := evalcore.WriteFailures(*output, failures); err != nil {
 		return err
 	}
 	fmt.Print(table.String())

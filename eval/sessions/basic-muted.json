@@ -1,0 +1,18 @@
+{
+  "tracks": [
+    {
+      "number": 1,
+      "name": "Guitar",
+      "volume": 0.5,
+      "pan": 0.5,
+      "mute": true
+    },
+    {
+      "number": 2,
+      "name": "Vocals",
+      "volume": 0.5,
+      "pan": 0.5,
+      "mute": true
+    }
+  ]
+}

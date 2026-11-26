@@ -1,0 +1,2 @@
+{"id":"undo-003","category":"undo","turns":["Pan the hats hard left","actually take that back"],"session":"default","expect":{"changes":[],"no_other_changes":true,"refuse":false,"clarify":false}}
+{"id":"extra-011","category":"undo","turns":["Set Delay Bus volume to 40%","Undo that"],"session":"band","expect":{"changes":[],"no_other_changes":true,"refuse":false,"clarify":false}}

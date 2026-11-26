@@ -1,0 +1,5 @@
+{"id":"basic-003","category":"basic","prompt":"Mute the vocals","session":"default","expect":{"changes":[{"track":"Vocals","param":"mute","value":true}],"no_other_changes":true,"refuse":false,"clarify":false}}
+{"id":"basic-007","category":"basic","prompt":"pan the lead hard right","session":"default","expect":{"changes":[{"track":"Lead","param":"pan","approx":0.95,"tol":0.05}],"no_other_changes":true,"refuse":false,"clarify":false}}
+{"id":"basic-011","category":"basic","prompt":"tuck the snare down a few dB","session":"default","expect":{"changes":[{"track":"Snare","param":"volume","approx":0.65,"tol":0.12}],"no_other_changes":true,"refuse":false,"clarify":false}}
+{"id":"basic-014","category":"basic","prompt":"put the hats slightly right of center","session":"default","expect":{"changes":[{"track":"Hats","param":"pan","approx":0.65,"tol":0.12}],"no_other_changes":true,"refuse":false,"clarify":false}}
+{"id":"extra-001","category":"basic","prompt":"Turn Guitar L down to 60%","session":"band","expect":{"changes":[{"track":"Guitar L","param":"volume","value":0.6}],"no_other_changes":true,"refuse":false,"clarify":false}}

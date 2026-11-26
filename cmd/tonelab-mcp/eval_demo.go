@@ -64,16 +64,21 @@ func serveEvalDemo(ctx context.Context, fixture, output string, scripts, readOnl
 			if !reflect.DeepEqual(prior.Initial, state.Initial) {
 				return errors.New("saved demo state uses a different fixture")
 			}
+			window := mcpserver.UndoWindow{Journal: journal}
 			for _, call := range prior.Calls {
 				if call.Step.Failed && call.Result.Error != nil && call.Result.Error.Code == "rate_limited" {
 					continue
 				}
 				args := json.RawMessage(call.Step.Arguments)
 				var replay agent.Result
+				invoke := toolset.CallMCP
 				if call.Step.Tool == "run_script" {
-					replay = toolset.CallContext(journal.Context(ctx), call.Step.Tool, args)
+					invoke = toolset.CallContext
+				}
+				if call.Step.MCPCallTime == nil {
+					replay = invoke(journal.Context(ctx), call.Step.Tool, args)
 				} else {
-					replay = toolset.CallMCP(journal.Context(ctx), call.Step.Tool, args)
+					replay = window.Call(ctx, *call.Step.MCPCallTime, call.Step.MCPScriptID, call.Step.Tool, args, invoke)
 				}
 				if (replay.Error != nil) != call.Step.Failed {
 					return fmt.Errorf("could not replay demo call %s", call.Step.Tool)

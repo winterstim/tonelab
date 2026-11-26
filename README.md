@@ -74,9 +74,22 @@ If you want more, read the [architecture notes](docs/architecture.md), the five 
 
 ## Evals
 
-The suite has 88 scenarios in JSONL. Some are single changes or ask for a track or plugin parameter by name. Others take several steps, are too vague to act on without a question, or should be refused outright. A scenario passes only if the session ends up in the right state; what the agent says about it doesn't count. Each run reports success, tool-call precision, read-back confirmation, refusals, latency, tokens and cost.
+Tonelab has 195 eval scenarios: 143 for development and 52 held out, which I only run for final checks. They cover single edits, decibels, pan, sends, solo, plugin parameters, playback, multi-step requests, undo, vague requests that need a question back, requests to refuse, and prompt injection hidden in track names. A scenario passes only when the project ends up in the right state, and every rate comes with a 95% Wilson interval.
 
-The first run used gemini-3.5-flash-lite on 25 Nov 2026. 83% of scenarios passed and FL confirmed every write. Refusals were the weak spot: the agent turned down only 36% of the requests it should have refused. After that I made the system prompt stricter and added a check in code: if one turn is about to change more than four tracks the user never named, it stops and asks. Eight prompt-injection scenarios came in at the same time. Results are in [evals/results](evals/results/).
+Results from 26 Nov 2026, three runs of every scenario on muse-spark-1.1, a small and cheap model:
+
+| | Tool calls | Code Mode |
+|---|---:|---:|
+| Development (143) | 98.4% [96.6, 99.2] | 97.9% [96.0, 98.9] |
+| Held out (52) | 96.8% [92.7, 98.6] | 98.0% [94.4, 99.3] |
+
+Codex as the host, driving Tonelab through the MCP server, passed 94.2% of 138 scenarios. FL confirmed 98.7% of its writes, and it refused every request it should have.
+
+Code Mode needs about 30% fewer model calls than tool calls (1,026 against 1,456 on the development set) for the same success rate.
+
+The numbers grew in steps, and each step came from reading the failed transcripts. Codex over MCP started at 79.6%. More than half of its misses turned out to be bugs in the evals themselves, such as pan converted twice in a fixture, so I added a self-check that applies each scenario's expected answer to a fresh fake and makes sure it scores as a pass. Another round showed the in-app agent was using an older tool list than MCP clients, without decibels or playback. Both now share one list.
+
+Full reports, per-category tables and every transcript are in [evals/results](evals/results/). How scoring works and what each category tests is in [eval/README.md](eval/README.md).
 
 To run the suite without an API key or FL Studio:
 

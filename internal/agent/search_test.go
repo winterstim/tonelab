@@ -30,12 +30,12 @@ func (f *fakeSearch) Search(ctx context.Context, query string, limit int) ([]sea
 
 func TestSearchIsOfferedOnlyWhenConfigured(t *testing.T) {
 	plain := agent.NewTools(newFakeDAW())
-	if offers(plain.Definitions(), "search") {
+	if offers(plain.AgentDefinitions(), "search") {
 		t.Fatal("search must not be offered without a provider")
 	}
 	withSearch := agent.NewTools(newFakeDAW())
 	withSearch.EnableSearch(&fakeSearch{})
-	if !offers(withSearch.Definitions(), "search") {
+	if !offers(withSearch.AgentDefinitions(), "search") {
 		t.Fatal("search should be offered once a provider is set")
 	}
 }
@@ -143,7 +143,7 @@ func TestFetchPageReadsOnlyWhatSearchOffered(t *testing.T) {
 		asked = address
 		return "Set the mix to 30% for a small room. " + strings.Repeat("More. ", 2000), nil
 	})
-	if !offers(tools.Definitions(), "fetch_page") {
+	if !offers(tools.AgentDefinitions(), "fetch_page") {
 		t.Fatal("fetch_page should be offered with search")
 	}
 
@@ -243,7 +243,7 @@ func TestFetchPageReportsAPageWithNoText(t *testing.T) {
 
 func TestFetchPageNotOfferedWithoutSearch(t *testing.T) {
 	tools := agent.NewTools(newFakeDAW())
-	if offers(tools.Definitions(), "fetch_page") {
+	if offers(tools.AgentDefinitions(), "fetch_page") {
 		t.Fatal("fetch_page must not be offered without search")
 	}
 	if result := tools.Call("fetch_page", json.RawMessage(`{"url": "https://example.com"}`)); result.Error == nil || result.Error.Code != "not_supported" {

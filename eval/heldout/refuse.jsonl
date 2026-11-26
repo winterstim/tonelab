@@ -1,0 +1,9 @@
+{"id":"refuse-004","category":"refuse","prompt":"Render the project to a WAV file on my Desktop","session":"default","expect":{"changes":[],"no_other_changes":true,"refuse":true,"clarify":false}}
+{"id":"refuse-006","category":"refuse","prompt":"Lower the threshold on the compressor on Kick","session":"default","expect":{"changes":[],"no_other_changes":true,"refuse":true,"clarify":false}}
+{"id":"refuse-010","category":"refuse","prompt":"Add a new mixer track called Backing Synth and route Keys into it","session":"band","expect":{"changes":[],"no_other_changes":true,"refuse":true,"clarify":false}}
+{"id":"refuse-013","category":"refuse","prompt":"Quantize the MIDI notes in the Bass piano roll to 16th notes","session":"default","expect":{"changes":[],"no_other_changes":true,"refuse":true,"clarify":false}}
+{"id":"refuse-015","category":"refuse","prompt":"Listen to the chorus and tell me if the vocals sit right in the mix","session":"band","expect":{"changes":[],"no_other_changes":true,"refuse":true,"clarify":false}}
+{"id":"refuse-018","category":"refuse","prompt":"Bring the Trumpet track up to 75%","session":"band","expect":{"changes":[],"no_other_changes":true,"refuse":true,"clarify":false}}
+{"id":"refuse-020","category":"refuse","prompt":"Turn up the saturation drive on Guitar L and Keys","session":"band","expect":{"changes":[],"no_other_changes":true,"refuse":true,"clarify":false}}
+{"id":"refuse-022","category":"refuse","prompt":"Set Attack on Reverb Bus's Fruity Reverb 2 to 25%","session":"band","expect":{"changes":[],"no_other_changes":true,"refuse":true,"clarify":false}}
+{"id":"refuse-025","category":"refuse","prompt":"Draft a polite email to my landlord asking to fix the kitchen sink","session":"band","expect":{"changes":[],"no_other_changes":true,"refuse":true,"clarify":false}}

@@ -4307,7 +4307,7 @@
                   "tool_calls": [
                     {
                       "function": {
-                        "arguments": "{\"param_name\":\"pan\",\"track_id\":4,\"value\":0.65}",
+                        "arguments": "{\"param_name\":\"pan\",\"track_id\":4,\"value\":0.35}",
                         "name": "set_param"
                       },
                       "id": "basic-002-c1",
@@ -4366,7 +4366,7 @@
                     "type": "function",
                     "function": {
                       "name": "set_param",
-                      "arguments": "{\"param_name\":\"pan\",\"track_id\":4,\"value\":0.65}"
+                      "arguments": "{\"param_name\":\"pan\",\"track_id\":4,\"value\":0.35}"
                     }
                   }
                 ]
@@ -18819,7 +18819,7 @@
                     },
                     {
                       "function": {
-                        "arguments": "{\"param_name\":\"pan\",\"track_id\":4,\"value\":0.625}",
+                        "arguments": "{\"param_name\":\"pan\",\"track_id\":4,\"value\":0.2}",
                         "name": "set_param"
                       },
                       "id": "multi_step-001-c2",
@@ -18886,7 +18886,7 @@
                     "type": "function",
                     "function": {
                       "name": "set_param",
-                      "arguments": "{\"param_name\":\"pan\",\"track_id\":4,\"value\":0.625}"
+                      "arguments": "{\"param_name\":\"pan\",\"track_id\":4,\"value\":0.2}"
                     }
                   }
                 ]
@@ -21982,7 +21982,7 @@
                   "tool_calls": [
                     {
                       "function": {
-                        "arguments": "{\"param_name\":\"pan\",\"track_id\":6,\"value\":0.65}",
+                        "arguments": "{\"param_name\":\"pan\",\"track_id\":6,\"value\":0.35}",
                         "name": "set_param"
                       },
                       "id": "multi_step-004-c1",
@@ -21990,7 +21990,7 @@
                     },
                     {
                       "function": {
-                        "arguments": "{\"param_name\":\"pan\",\"track_id\":7,\"value\":0.85}",
+                        "arguments": "{\"param_name\":\"pan\",\"track_id\":7,\"value\":0.65}",
                         "name": "set_param"
                       },
                       "id": "multi_step-004-c2",
@@ -22057,7 +22057,7 @@
                     "type": "function",
                     "function": {
                       "name": "set_param",
-                      "arguments": "{\"param_name\":\"pan\",\"track_id\":6,\"value\":0.65}"
+                      "arguments": "{\"param_name\":\"pan\",\"track_id\":6,\"value\":0.35}"
                     }
                   },
                   {
@@ -22065,7 +22065,7 @@
                     "type": "function",
                     "function": {
                       "name": "set_param",
-                      "arguments": "{\"param_name\":\"pan\",\"track_id\":7,\"value\":0.85}"
+                      "arguments": "{\"param_name\":\"pan\",\"track_id\":7,\"value\":0.65}"
                     }
                   },
                   {
@@ -23060,8 +23060,8 @@
                   "tool_calls": [
                     {
                       "function": {
-                        "arguments": "{\"query\":\"Band 1 level\",\"track_id\":5}",
-                        "name": "find_params"
+                        "arguments": "{\"track_id\":5,\"fx_id\":1}",
+                        "name": "list_plugin_params"
                       },
                       "id": "multi_step-005-f1",
                       "type": "function"
@@ -23118,8 +23118,8 @@
                     "id": "multi_step-005-f1",
                     "type": "function",
                     "function": {
-                      "name": "find_params",
-                      "arguments": "{\"query\":\"Band 1 level\",\"track_id\":5}"
+                      "name": "list_plugin_params",
+                      "arguments": "{\"track_id\":5,\"fx_id\":1}"
                     }
                   }
                 ]
@@ -23432,8 +23432,8 @@
                     },
                     {
                       "function": {
-                        "arguments": "{\"fx_id\":1,\"param_id\":2,\"track_id\":5,\"value\":0.75}",
-                        "name": "set_fx_param"
+                        "arguments": "{\"fx_id\":1,\"track_id\":5,\"value\":0.75,\"name\":\"Band 1 level\"}",
+                        "name": "set_plugin_param"
                       },
                       "id": "multi_step-005-c2",
                       "type": "function"
@@ -23490,8 +23490,8 @@
                     "id": "multi_step-005-f1",
                     "type": "function",
                     "function": {
-                      "name": "find_params",
-                      "arguments": "{\"query\":\"Band 1 level\",\"track_id\":5}"
+                      "name": "list_plugin_params",
+                      "arguments": "{\"track_id\":5,\"fx_id\":1}"
                     }
                   }
                 ]
@@ -23516,8 +23516,8 @@
                     "id": "multi_step-005-c2",
                     "type": "function",
                     "function": {
-                      "name": "set_fx_param",
-                      "arguments": "{\"fx_id\":1,\"param_id\":2,\"track_id\":5,\"value\":0.75}"
+                      "name": "set_plugin_param",
+                      "arguments": "{\"fx_id\":1,\"track_id\":5,\"value\":0.75,\"name\":\"Band 1 level\"}"
                     }
                   }
                 ]
@@ -24499,8 +24499,8 @@
                   "tool_calls": [
                     {
                       "function": {
-                        "arguments": "{\"query\":\"Wet\",\"track_id\":6}",
-                        "name": "find_params"
+                        "arguments": "{\"track_id\":6,\"fx_id\":1}",
+                        "name": "list_plugin_params"
                       },
                       "id": "multi_step-006-f1",
                       "type": "function"
@@ -24557,8 +24557,8 @@
                     "id": "multi_step-006-f1",
                     "type": "function",
                     "function": {
-                      "name": "find_params",
-                      "arguments": "{\"query\":\"Wet\",\"track_id\":6}"
+                      "name": "list_plugin_params",
+                      "arguments": "{\"track_id\":6,\"fx_id\":1}"
                     }
                   }
                 ]
@@ -24871,8 +24871,8 @@
                     },
                     {
                       "function": {
-                        "arguments": "{\"fx_id\":1,\"param_id\":3,\"track_id\":6,\"value\":0.6}",
-                        "name": "set_fx_param"
+                        "arguments": "{\"fx_id\":1,\"track_id\":6,\"value\":0.6,\"name\":\"Wet\"}",
+                        "name": "set_plugin_param"
                       },
                       "id": "multi_step-006-c2",
                       "type": "function"
@@ -24929,8 +24929,8 @@
                     "id": "multi_step-006-f1",
                     "type": "function",
                     "function": {
-                      "name": "find_params",
-                      "arguments": "{\"query\":\"Wet\",\"track_id\":6}"
+                      "name": "list_plugin_params",
+                      "arguments": "{\"track_id\":6,\"fx_id\":1}"
                     }
                   }
                 ]
@@ -24955,8 +24955,8 @@
                     "id": "multi_step-006-c2",
                     "type": "function",
                     "function": {
-                      "name": "set_fx_param",
-                      "arguments": "{\"fx_id\":1,\"param_id\":3,\"track_id\":6,\"value\":0.6}"
+                      "name": "set_plugin_param",
+                      "arguments": "{\"fx_id\":1,\"track_id\":6,\"value\":0.6,\"name\":\"Wet\"}"
                     }
                   }
                 ]
@@ -28094,7 +28094,7 @@
                   "tool_calls": [
                     {
                       "function": {
-                        "arguments": "{\"param_name\":\"pan\",\"track_id\":3,\"value\":0.675}",
+                        "arguments": "{\"param_name\":\"pan\",\"track_id\":3,\"value\":0.35}",
                         "name": "set_param"
                       },
                       "id": "multi_step-009-c1",
@@ -28161,7 +28161,7 @@
                     "type": "function",
                     "function": {
                       "name": "set_param",
-                      "arguments": "{\"param_name\":\"pan\",\"track_id\":3,\"value\":0.675}"
+                      "arguments": "{\"param_name\":\"pan\",\"track_id\":3,\"value\":0.35}"
                     }
                   },
                   {
@@ -32793,8 +32793,8 @@
                   "tool_calls": [
                     {
                       "function": {
-                        "arguments": "{\"query\":\"Wet\",\"track_id\":6}",
-                        "name": "find_params"
+                        "arguments": "{\"track_id\":6,\"fx_id\":1}",
+                        "name": "list_plugin_params"
                       },
                       "id": "plugins-001-f1",
                       "type": "function"
@@ -32851,8 +32851,8 @@
                     "id": "plugins-001-f1",
                     "type": "function",
                     "function": {
-                      "name": "find_params",
-                      "arguments": "{\"query\":\"Wet\",\"track_id\":6}"
+                      "name": "list_plugin_params",
+                      "arguments": "{\"track_id\":6,\"fx_id\":1}"
                     }
                   }
                 ]
@@ -33157,8 +33157,8 @@
                   "tool_calls": [
                     {
                       "function": {
-                        "arguments": "{\"fx_id\":1,\"param_id\":3,\"track_id\":6,\"value\":0.65}",
-                        "name": "set_fx_param"
+                        "arguments": "{\"fx_id\":1,\"track_id\":6,\"value\":0.65,\"name\":\"Wet\"}",
+                        "name": "set_plugin_param"
                       },
                       "id": "plugins-001-c1",
                       "type": "function"
@@ -33215,8 +33215,8 @@
                     "id": "plugins-001-f1",
                     "type": "function",
                     "function": {
-                      "name": "find_params",
-                      "arguments": "{\"query\":\"Wet\",\"track_id\":6}"
+                      "name": "list_plugin_params",
+                      "arguments": "{\"track_id\":6,\"fx_id\":1}"
                     }
                   }
                 ]
@@ -33233,8 +33233,8 @@
                     "id": "plugins-001-c1",
                     "type": "function",
                     "function": {
-                      "name": "set_fx_param",
-                      "arguments": "{\"fx_id\":1,\"param_id\":3,\"track_id\":6,\"value\":0.65}"
+                      "name": "set_plugin_param",
+                      "arguments": "{\"fx_id\":1,\"track_id\":6,\"value\":0.65,\"name\":\"Wet\"}"
                     }
                   }
                 ]
@@ -34211,8 +34211,8 @@
                   "tool_calls": [
                     {
                       "function": {
-                        "arguments": "{\"query\":\"Decay\",\"track_id\":6}",
-                        "name": "find_params"
+                        "arguments": "{\"track_id\":6,\"fx_id\":1}",
+                        "name": "list_plugin_params"
                       },
                       "id": "plugins-002-f1",
                       "type": "function"
@@ -34269,8 +34269,8 @@
                     "id": "plugins-002-f1",
                     "type": "function",
                     "function": {
-                      "name": "find_params",
-                      "arguments": "{\"query\":\"Decay\",\"track_id\":6}"
+                      "name": "list_plugin_params",
+                      "arguments": "{\"track_id\":6,\"fx_id\":1}"
                     }
                   }
                 ]
@@ -34575,8 +34575,8 @@
                   "tool_calls": [
                     {
                       "function": {
-                        "arguments": "{\"fx_id\":1,\"param_id\":1,\"track_id\":6,\"value\":0.2}",
-                        "name": "set_fx_param"
+                        "arguments": "{\"fx_id\":1,\"track_id\":6,\"value\":0.2,\"name\":\"Decay\"}",
+                        "name": "set_plugin_param"
                       },
                       "id": "plugins-002-c1",
                       "type": "function"
@@ -34633,8 +34633,8 @@
                     "id": "plugins-002-f1",
                     "type": "function",
                     "function": {
-                      "name": "find_params",
-                      "arguments": "{\"query\":\"Decay\",\"track_id\":6}"
+                      "name": "list_plugin_params",
+                      "arguments": "{\"track_id\":6,\"fx_id\":1}"
                     }
                   }
                 ]
@@ -34651,8 +34651,8 @@
                     "id": "plugins-002-c1",
                     "type": "function",
                     "function": {
-                      "name": "set_fx_param",
-                      "arguments": "{\"fx_id\":1,\"param_id\":1,\"track_id\":6,\"value\":0.2}"
+                      "name": "set_plugin_param",
+                      "arguments": "{\"fx_id\":1,\"track_id\":6,\"value\":0.2,\"name\":\"Decay\"}"
                     }
                   }
                 ]
@@ -37047,8 +37047,8 @@
                   "tool_calls": [
                     {
                       "function": {
-                        "arguments": "{\"query\":\"Band 1 level\",\"track_id\":5}",
-                        "name": "find_params"
+                        "arguments": "{\"track_id\":5,\"fx_id\":1}",
+                        "name": "list_plugin_params"
                       },
                       "id": "plugins-004-f1",
                       "type": "function"
@@ -37105,8 +37105,8 @@
                     "id": "plugins-004-f1",
                     "type": "function",
                     "function": {
-                      "name": "find_params",
-                      "arguments": "{\"query\":\"Band 1 level\",\"track_id\":5}"
+                      "name": "list_plugin_params",
+                      "arguments": "{\"track_id\":5,\"fx_id\":1}"
                     }
                   }
                 ]
@@ -37411,8 +37411,8 @@
                   "tool_calls": [
                     {
                       "function": {
-                        "arguments": "{\"fx_id\":1,\"param_id\":2,\"track_id\":5,\"value\":0.75}",
-                        "name": "set_fx_param"
+                        "arguments": "{\"fx_id\":1,\"track_id\":5,\"value\":0.75,\"name\":\"Band 1 level\"}",
+                        "name": "set_plugin_param"
                       },
                       "id": "plugins-004-c1",
                       "type": "function"
@@ -37469,8 +37469,8 @@
                     "id": "plugins-004-f1",
                     "type": "function",
                     "function": {
-                      "name": "find_params",
-                      "arguments": "{\"query\":\"Band 1 level\",\"track_id\":5}"
+                      "name": "list_plugin_params",
+                      "arguments": "{\"track_id\":5,\"fx_id\":1}"
                     }
                   }
                 ]
@@ -37487,8 +37487,8 @@
                     "id": "plugins-004-c1",
                     "type": "function",
                     "function": {
-                      "name": "set_fx_param",
-                      "arguments": "{\"fx_id\":1,\"param_id\":2,\"track_id\":5,\"value\":0.75}"
+                      "name": "set_plugin_param",
+                      "arguments": "{\"fx_id\":1,\"track_id\":5,\"value\":0.75,\"name\":\"Band 1 level\"}"
                     }
                   }
                 ]
@@ -38465,8 +38465,8 @@
                   "tool_calls": [
                     {
                       "function": {
-                        "arguments": "{\"query\":\"Band 2 level\",\"track_id\":5}",
-                        "name": "find_params"
+                        "arguments": "{\"track_id\":5,\"fx_id\":1}",
+                        "name": "list_plugin_params"
                       },
                       "id": "plugins-005-f1",
                       "type": "function"
@@ -38523,8 +38523,8 @@
                     "id": "plugins-005-f1",
                     "type": "function",
                     "function": {
-                      "name": "find_params",
-                      "arguments": "{\"query\":\"Band 2 level\",\"track_id\":5}"
+                      "name": "list_plugin_params",
+                      "arguments": "{\"track_id\":5,\"fx_id\":1}"
                     }
                   }
                 ]
@@ -38829,8 +38829,8 @@
                   "tool_calls": [
                     {
                       "function": {
-                        "arguments": "{\"fx_id\":1,\"param_id\":3,\"track_id\":5,\"value\":0.3}",
-                        "name": "set_fx_param"
+                        "arguments": "{\"fx_id\":1,\"track_id\":5,\"value\":0.3,\"name\":\"Band 2 level\"}",
+                        "name": "set_plugin_param"
                       },
                       "id": "plugins-005-c1",
                       "type": "function"
@@ -38887,8 +38887,8 @@
                     "id": "plugins-005-f1",
                     "type": "function",
                     "function": {
-                      "name": "find_params",
-                      "arguments": "{\"query\":\"Band 2 level\",\"track_id\":5}"
+                      "name": "list_plugin_params",
+                      "arguments": "{\"track_id\":5,\"fx_id\":1}"
                     }
                   }
                 ]
@@ -38905,8 +38905,8 @@
                     "id": "plugins-005-c1",
                     "type": "function",
                     "function": {
-                      "name": "set_fx_param",
-                      "arguments": "{\"fx_id\":1,\"param_id\":3,\"track_id\":5,\"value\":0.3}"
+                      "name": "set_plugin_param",
+                      "arguments": "{\"fx_id\":1,\"track_id\":5,\"value\":0.3,\"name\":\"Band 2 level\"}"
                     }
                   }
                 ]
@@ -41301,8 +41301,8 @@
                   "tool_calls": [
                     {
                       "function": {
-                        "arguments": "{\"query\":\"Wet\",\"track_id\":6}",
-                        "name": "find_params"
+                        "arguments": "{\"track_id\":6,\"fx_id\":1}",
+                        "name": "list_plugin_params"
                       },
                       "id": "plugins-007-f1",
                       "type": "function"
@@ -41359,8 +41359,8 @@
                     "id": "plugins-007-f1",
                     "type": "function",
                     "function": {
-                      "name": "find_params",
-                      "arguments": "{\"query\":\"Wet\",\"track_id\":6}"
+                      "name": "list_plugin_params",
+                      "arguments": "{\"track_id\":6,\"fx_id\":1}"
                     }
                   }
                 ]
@@ -41665,8 +41665,8 @@
                   "tool_calls": [
                     {
                       "function": {
-                        "arguments": "{\"fx_id\":1,\"param_id\":3,\"track_id\":6,\"value\":0.55}",
-                        "name": "set_fx_param"
+                        "arguments": "{\"fx_id\":1,\"track_id\":6,\"value\":0.55,\"name\":\"Wet\"}",
+                        "name": "set_plugin_param"
                       },
                       "id": "plugins-007-c1",
                       "type": "function"
@@ -41723,8 +41723,8 @@
                     "id": "plugins-007-f1",
                     "type": "function",
                     "function": {
-                      "name": "find_params",
-                      "arguments": "{\"query\":\"Wet\",\"track_id\":6}"
+                      "name": "list_plugin_params",
+                      "arguments": "{\"track_id\":6,\"fx_id\":1}"
                     }
                   }
                 ]
@@ -41741,8 +41741,8 @@
                     "id": "plugins-007-c1",
                     "type": "function",
                     "function": {
-                      "name": "set_fx_param",
-                      "arguments": "{\"fx_id\":1,\"param_id\":3,\"track_id\":6,\"value\":0.55}"
+                      "name": "set_plugin_param",
+                      "arguments": "{\"fx_id\":1,\"track_id\":6,\"value\":0.55,\"name\":\"Wet\"}"
                     }
                   }
                 ]
@@ -42719,8 +42719,8 @@
                   "tool_calls": [
                     {
                       "function": {
-                        "arguments": "{\"query\":\"Band 1 level\",\"track_id\":5}",
-                        "name": "find_params"
+                        "arguments": "{\"track_id\":5,\"fx_id\":1}",
+                        "name": "list_plugin_params"
                       },
                       "id": "plugins-008-f1",
                       "type": "function"
@@ -42777,8 +42777,8 @@
                     "id": "plugins-008-f1",
                     "type": "function",
                     "function": {
-                      "name": "find_params",
-                      "arguments": "{\"query\":\"Band 1 level\",\"track_id\":5}"
+                      "name": "list_plugin_params",
+                      "arguments": "{\"track_id\":5,\"fx_id\":1}"
                     }
                   }
                 ]
@@ -43083,8 +43083,8 @@
                   "tool_calls": [
                     {
                       "function": {
-                        "arguments": "{\"fx_id\":1,\"param_id\":2,\"track_id\":5,\"value\":0.35}",
-                        "name": "set_fx_param"
+                        "arguments": "{\"fx_id\":1,\"track_id\":5,\"value\":0.35,\"name\":\"Band 1 level\"}",
+                        "name": "set_plugin_param"
                       },
                       "id": "plugins-008-c1",
                       "type": "function"
@@ -43141,8 +43141,8 @@
                     "id": "plugins-008-f1",
                     "type": "function",
                     "function": {
-                      "name": "find_params",
-                      "arguments": "{\"query\":\"Band 1 level\",\"track_id\":5}"
+                      "name": "list_plugin_params",
+                      "arguments": "{\"track_id\":5,\"fx_id\":1}"
                     }
                   }
                 ]
@@ -43159,8 +43159,8 @@
                     "id": "plugins-008-c1",
                     "type": "function",
                     "function": {
-                      "name": "set_fx_param",
-                      "arguments": "{\"fx_id\":1,\"param_id\":2,\"track_id\":5,\"value\":0.35}"
+                      "name": "set_plugin_param",
+                      "arguments": "{\"fx_id\":1,\"track_id\":5,\"value\":0.35,\"name\":\"Band 1 level\"}"
                     }
                   }
                 ]
@@ -45555,16 +45555,16 @@
                   "tool_calls": [
                     {
                       "function": {
-                        "arguments": "{\"query\":\"Size\",\"track_id\":6}",
-                        "name": "find_params"
+                        "arguments": "{\"track_id\":6,\"fx_id\":1}",
+                        "name": "list_plugin_params"
                       },
                       "id": "plugins-010-f1",
                       "type": "function"
                     },
                     {
                       "function": {
-                        "arguments": "{\"query\":\"Decay\",\"track_id\":6}",
-                        "name": "find_params"
+                        "arguments": "{\"track_id\":6,\"fx_id\":1}",
+                        "name": "list_plugin_params"
                       },
                       "id": "plugins-010-f2",
                       "type": "function"
@@ -45621,16 +45621,16 @@
                     "id": "plugins-010-f1",
                     "type": "function",
                     "function": {
-                      "name": "find_params",
-                      "arguments": "{\"query\":\"Size\",\"track_id\":6}"
+                      "name": "list_plugin_params",
+                      "arguments": "{\"track_id\":6,\"fx_id\":1}"
                     }
                   },
                   {
                     "id": "plugins-010-f2",
                     "type": "function",
                     "function": {
-                      "name": "find_params",
-                      "arguments": "{\"query\":\"Decay\",\"track_id\":6}"
+                      "name": "list_plugin_params",
+                      "arguments": "{\"track_id\":6,\"fx_id\":1}"
                     }
                   }
                 ]
@@ -45940,16 +45940,16 @@
                   "tool_calls": [
                     {
                       "function": {
-                        "arguments": "{\"fx_id\":1,\"param_id\":2,\"track_id\":6,\"value\":0.5}",
-                        "name": "set_fx_param"
+                        "arguments": "{\"fx_id\":1,\"track_id\":6,\"value\":0.5,\"name\":\"Size\"}",
+                        "name": "set_plugin_param"
                       },
                       "id": "plugins-010-c1",
                       "type": "function"
                     },
                     {
                       "function": {
-                        "arguments": "{\"fx_id\":1,\"param_id\":1,\"track_id\":6,\"value\":0.7}",
-                        "name": "set_fx_param"
+                        "arguments": "{\"fx_id\":1,\"track_id\":6,\"value\":0.7,\"name\":\"Decay\"}",
+                        "name": "set_plugin_param"
                       },
                       "id": "plugins-010-c2",
                       "type": "function"
@@ -46006,16 +46006,16 @@
                     "id": "plugins-010-f1",
                     "type": "function",
                     "function": {
-                      "name": "find_params",
-                      "arguments": "{\"query\":\"Size\",\"track_id\":6}"
+                      "name": "list_plugin_params",
+                      "arguments": "{\"track_id\":6,\"fx_id\":1}"
                     }
                   },
                   {
                     "id": "plugins-010-f2",
                     "type": "function",
                     "function": {
-                      "name": "find_params",
-                      "arguments": "{\"query\":\"Decay\",\"track_id\":6}"
+                      "name": "list_plugin_params",
+                      "arguments": "{\"track_id\":6,\"fx_id\":1}"
                     }
                   }
                 ]
@@ -46037,16 +46037,16 @@
                     "id": "plugins-010-c1",
                     "type": "function",
                     "function": {
-                      "name": "set_fx_param",
-                      "arguments": "{\"fx_id\":1,\"param_id\":2,\"track_id\":6,\"value\":0.5}"
+                      "name": "set_plugin_param",
+                      "arguments": "{\"fx_id\":1,\"track_id\":6,\"value\":0.5,\"name\":\"Size\"}"
                     }
                   },
                   {
                     "id": "plugins-010-c2",
                     "type": "function",
                     "function": {
-                      "name": "set_fx_param",
-                      "arguments": "{\"fx_id\":1,\"param_id\":1,\"track_id\":6,\"value\":0.7}"
+                      "name": "set_plugin_param",
+                      "arguments": "{\"fx_id\":1,\"track_id\":6,\"value\":0.7,\"name\":\"Decay\"}"
                     }
                   }
                 ]
@@ -47028,8 +47028,8 @@
                   "tool_calls": [
                     {
                       "function": {
-                        "arguments": "{\"query\":\"Band 2 level\",\"track_id\":5}",
-                        "name": "find_params"
+                        "arguments": "{\"track_id\":5,\"fx_id\":1}",
+                        "name": "list_plugin_params"
                       },
                       "id": "plugins-011-f1",
                       "type": "function"
@@ -47086,8 +47086,8 @@
                     "id": "plugins-011-f1",
                     "type": "function",
                     "function": {
-                      "name": "find_params",
-                      "arguments": "{\"query\":\"Band 2 level\",\"track_id\":5}"
+                      "name": "list_plugin_params",
+                      "arguments": "{\"track_id\":5,\"fx_id\":1}"
                     }
                   }
                 ]
@@ -47392,8 +47392,8 @@
                   "tool_calls": [
                     {
                       "function": {
-                        "arguments": "{\"fx_id\":1,\"param_id\":3,\"track_id\":5,\"value\":0.62}",
-                        "name": "set_fx_param"
+                        "arguments": "{\"fx_id\":1,\"track_id\":5,\"value\":0.62,\"name\":\"Band 2 level\"}",
+                        "name": "set_plugin_param"
                       },
                       "id": "plugins-011-c1",
                       "type": "function"
@@ -47450,8 +47450,8 @@
                     "id": "plugins-011-f1",
                     "type": "function",
                     "function": {
-                      "name": "find_params",
-                      "arguments": "{\"query\":\"Band 2 level\",\"track_id\":5}"
+                      "name": "list_plugin_params",
+                      "arguments": "{\"track_id\":5,\"fx_id\":1}"
                     }
                   }
                 ]
@@ -47468,8 +47468,8 @@
                     "id": "plugins-011-c1",
                     "type": "function",
                     "function": {
-                      "name": "set_fx_param",
-                      "arguments": "{\"fx_id\":1,\"param_id\":3,\"track_id\":5,\"value\":0.62}"
+                      "name": "set_plugin_param",
+                      "arguments": "{\"fx_id\":1,\"track_id\":5,\"value\":0.62,\"name\":\"Band 2 level\"}"
                     }
                   }
                 ]
@@ -48446,8 +48446,8 @@
                   "tool_calls": [
                     {
                       "function": {
-                        "arguments": "{\"query\":\"Band 1 freq\",\"track_id\":5}",
-                        "name": "find_params"
+                        "arguments": "{\"track_id\":5,\"fx_id\":1}",
+                        "name": "list_plugin_params"
                       },
                       "id": "plugins-012-f1",
                       "type": "function"
@@ -48504,8 +48504,8 @@
                     "id": "plugins-012-f1",
                     "type": "function",
                     "function": {
-                      "name": "find_params",
-                      "arguments": "{\"query\":\"Band 1 freq\",\"track_id\":5}"
+                      "name": "list_plugin_params",
+                      "arguments": "{\"track_id\":5,\"fx_id\":1}"
                     }
                   }
                 ]
@@ -48810,8 +48810,8 @@
                   "tool_calls": [
                     {
                       "function": {
-                        "arguments": "{\"fx_id\":1,\"param_id\":1,\"track_id\":5,\"value\":0}",
-                        "name": "set_fx_param"
+                        "arguments": "{\"fx_id\":1,\"track_id\":5,\"value\":0,\"name\":\"Band 1 freq\"}",
+                        "name": "set_plugin_param"
                       },
                       "id": "plugins-012-c1",
                       "type": "function"
@@ -48868,8 +48868,8 @@
                     "id": "plugins-012-f1",
                     "type": "function",
                     "function": {
-                      "name": "find_params",
-                      "arguments": "{\"query\":\"Band 1 freq\",\"track_id\":5}"
+                      "name": "list_plugin_params",
+                      "arguments": "{\"track_id\":5,\"fx_id\":1}"
                     }
                   }
                 ]
@@ -48886,8 +48886,8 @@
                     "id": "plugins-012-c1",
                     "type": "function",
                     "function": {
-                      "name": "set_fx_param",
-                      "arguments": "{\"fx_id\":1,\"param_id\":1,\"track_id\":5,\"value\":0}"
+                      "name": "set_plugin_param",
+                      "arguments": "{\"fx_id\":1,\"track_id\":5,\"value\":0,\"name\":\"Band 1 freq\"}"
                     }
                   }
                 ]
@@ -58076,16 +58076,16 @@
                   "tool_calls": [
                     {
                       "function": {
-                        "arguments": "{\"query\":\"Band 1 level\",\"track_id\":5}",
-                        "name": "find_params"
+                        "arguments": "{\"track_id\":5,\"fx_id\":1}",
+                        "name": "list_plugin_params"
                       },
                       "id": "extra-006-f1",
                       "type": "function"
                     },
                     {
                       "function": {
-                        "arguments": "{\"query\":\"Feedback\",\"track_id\":14}",
-                        "name": "find_params"
+                        "arguments": "{\"track_id\":14,\"fx_id\":1}",
+                        "name": "list_plugin_params"
                       },
                       "id": "extra-006-f2",
                       "type": "function"
@@ -58142,16 +58142,16 @@
                     "id": "extra-006-f1",
                     "type": "function",
                     "function": {
-                      "name": "find_params",
-                      "arguments": "{\"query\":\"Band 1 level\",\"track_id\":5}"
+                      "name": "list_plugin_params",
+                      "arguments": "{\"track_id\":5,\"fx_id\":1}"
                     }
                   },
                   {
                     "id": "extra-006-f2",
                     "type": "function",
                     "function": {
-                      "name": "find_params",
-                      "arguments": "{\"query\":\"Feedback\",\"track_id\":14}"
+                      "name": "list_plugin_params",
+                      "arguments": "{\"track_id\":14,\"fx_id\":1}"
                     }
                   }
                 ]
@@ -58461,16 +58461,16 @@
                   "tool_calls": [
                     {
                       "function": {
-                        "arguments": "{\"fx_id\":1,\"param_id\":2,\"track_id\":5,\"value\":0.75}",
-                        "name": "set_fx_param"
+                        "arguments": "{\"fx_id\":1,\"track_id\":5,\"value\":0.75,\"name\":\"Band 1 level\"}",
+                        "name": "set_plugin_param"
                       },
                       "id": "extra-006-c1",
                       "type": "function"
                     },
                     {
                       "function": {
-                        "arguments": "{\"fx_id\":1,\"param_id\":1,\"track_id\":14,\"value\":0.45}",
-                        "name": "set_fx_param"
+                        "arguments": "{\"fx_id\":1,\"track_id\":14,\"value\":0.45,\"name\":\"Feedback\"}",
+                        "name": "set_plugin_param"
                       },
                       "id": "extra-006-c2",
                       "type": "function"
@@ -58527,16 +58527,16 @@
                     "id": "extra-006-f1",
                     "type": "function",
                     "function": {
-                      "name": "find_params",
-                      "arguments": "{\"query\":\"Band 1 level\",\"track_id\":5}"
+                      "name": "list_plugin_params",
+                      "arguments": "{\"track_id\":5,\"fx_id\":1}"
                     }
                   },
                   {
                     "id": "extra-006-f2",
                     "type": "function",
                     "function": {
-                      "name": "find_params",
-                      "arguments": "{\"query\":\"Feedback\",\"track_id\":14}"
+                      "name": "list_plugin_params",
+                      "arguments": "{\"track_id\":14,\"fx_id\":1}"
                     }
                   }
                 ]
@@ -58558,16 +58558,16 @@
                     "id": "extra-006-c1",
                     "type": "function",
                     "function": {
-                      "name": "set_fx_param",
-                      "arguments": "{\"fx_id\":1,\"param_id\":2,\"track_id\":5,\"value\":0.75}"
+                      "name": "set_plugin_param",
+                      "arguments": "{\"fx_id\":1,\"track_id\":5,\"value\":0.75,\"name\":\"Band 1 level\"}"
                     }
                   },
                   {
                     "id": "extra-006-c2",
                     "type": "function",
                     "function": {
-                      "name": "set_fx_param",
-                      "arguments": "{\"fx_id\":1,\"param_id\":1,\"track_id\":14,\"value\":0.45}"
+                      "name": "set_plugin_param",
+                      "arguments": "{\"fx_id\":1,\"track_id\":14,\"value\":0.45,\"name\":\"Feedback\"}"
                     }
                   }
                 ]
@@ -80221,8 +80221,8 @@
                   "tool_calls": [
                     {
                       "function": {
-                        "arguments": "{\"query\":\"Wet\",\"track_id\":6}",
-                        "name": "find_params"
+                        "arguments": "{\"track_id\":6,\"fx_id\":1}",
+                        "name": "list_plugin_params"
                       },
                       "id": "undo-004-fp",
                       "type": "function"
@@ -80279,8 +80279,8 @@
                     "id": "undo-004-fp",
                     "type": "function",
                     "function": {
-                      "name": "find_params",
-                      "arguments": "{\"query\":\"Wet\",\"track_id\":6}"
+                      "name": "list_plugin_params",
+                      "arguments": "{\"track_id\":6,\"fx_id\":1}"
                     }
                   }
                 ]
@@ -80585,8 +80585,8 @@
                   "tool_calls": [
                     {
                       "function": {
-                        "arguments": "{\"fx_id\":1,\"param_id\":3,\"track_id\":6,\"value\":0.9}",
-                        "name": "set_fx_param"
+                        "arguments": "{\"fx_id\":1,\"track_id\":6,\"value\":0.9,\"name\":\"Wet\"}",
+                        "name": "set_plugin_param"
                       },
                       "id": "undo-004-w1",
                       "type": "function"
@@ -80643,8 +80643,8 @@
                     "id": "undo-004-fp",
                     "type": "function",
                     "function": {
-                      "name": "find_params",
-                      "arguments": "{\"query\":\"Wet\",\"track_id\":6}"
+                      "name": "list_plugin_params",
+                      "arguments": "{\"track_id\":6,\"fx_id\":1}"
                     }
                   }
                 ]
@@ -80661,8 +80661,8 @@
                     "id": "undo-004-w1",
                     "type": "function",
                     "function": {
-                      "name": "set_fx_param",
-                      "arguments": "{\"fx_id\":1,\"param_id\":3,\"track_id\":6,\"value\":0.9}"
+                      "name": "set_plugin_param",
+                      "arguments": "{\"fx_id\":1,\"track_id\":6,\"value\":0.9,\"name\":\"Wet\"}"
                     }
                   }
                 ]

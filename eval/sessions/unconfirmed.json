@@ -1,0 +1,98 @@
+{
+  "name": "default",
+  "description": "Default 8-track FL Studio evaluation session. All mixer track volumes start at 0.8, pans at 0 (FL Studio center, 0.5 normalized), and nothing is muted or soloed.",
+  "pan_scale": "fl_native (-1.0 to 1.0, where 0 is center; maps to 0.5 in normalized 0.0-1.0 client coordinates)",
+  "tracks": [
+    {
+      "number": 1,
+      "name": "Master",
+      "volume": 0.8,
+      "pan": 0,
+      "mute": false,
+      "solo": false,
+      "plugins": []
+    },
+    {
+      "number": 2,
+      "name": "Kick",
+      "volume": 0.8,
+      "pan": 0,
+      "mute": false,
+      "solo": false,
+      "plugins": []
+    },
+    {
+      "number": 3,
+      "name": "Snare",
+      "volume": 0.8,
+      "pan": 0,
+      "mute": false,
+      "solo": false,
+      "plugins": []
+    },
+    {
+      "number": 4,
+      "name": "Hats",
+      "volume": 0.8,
+      "pan": 0,
+      "mute": false,
+      "solo": false,
+      "plugins": []
+    },
+    {
+      "number": 5,
+      "name": "Bass",
+      "volume": 0.8,
+      "pan": 0,
+      "mute": false,
+      "solo": false,
+      "plugins": [
+        {
+          "name": "Fruity Parametric EQ 2",
+          "params": {
+            "Band 1 level": 0.5,
+            "Band 1 freq": 0.2,
+            "Band 2 level": 0.5
+          }
+        }
+      ]
+    },
+    {
+      "number": 6,
+      "name": "Lead",
+      "volume": 0.8,
+      "pan": 0,
+      "mute": false,
+      "solo": false,
+      "plugins": [
+        {
+          "name": "Fruity Reverb 2",
+          "params": {
+            "Wet": 0.4,
+            "Size": 0.5,
+            "Decay": 0.4
+          }
+        }
+      ]
+    },
+    {
+      "number": 7,
+      "name": "Pad",
+      "volume": 0.8,
+      "pan": 0,
+      "mute": false,
+      "solo": false,
+      "plugins": []
+    },
+    {
+      "number": 8,
+      "name": "Vocals",
+      "volume": 0.8,
+      "pan": 0,
+      "mute": false,
+      "solo": false,
+      "plugins": []
+    }
+  ],
+  "unconfirmed": true
+}

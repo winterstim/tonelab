@@ -14,7 +14,9 @@ import (
 )
 
 type Session struct {
-	Tracks []Track `json:"tracks"`
+	Tracks      []Track `json:"tracks"`
+	Playing     bool    `json:"playing,omitempty"`
+	Unconfirmed bool    `json:"unconfirmed,omitempty"`
 }
 type Track struct {
 	Name    string             `json:"name"`
@@ -44,6 +46,7 @@ type Fake struct {
 	undos            int
 	playing          bool
 	seen             time.Time
+	unconfirmed      bool
 }
 
 var _ daw.UndoGrouper = (*Fake)(nil)
@@ -63,7 +66,7 @@ func NewSession(s Session) *Fake {
 	b, _ := json.Marshal(s)
 	var copy Session
 	_ = json.Unmarshal(b, &copy)
-	return &Fake{session: copy, seen: time.Now()}
+	return &Fake{session: copy, playing: copy.Playing, unconfirmed: copy.Unconfirmed, seen: time.Now()}
 }
 func LoadSession(path string) (*Fake, error) {
 	b, err := os.ReadFile(path)
@@ -236,6 +239,13 @@ func (f *Fake) SetTrackSendVolume(t, n int, v float64) error {
 	return nil
 }
 func (f *Fake) GetParam(n int, name string) (any, error) {
+	if f.unconfirmed {
+		return nil, daw.ErrValueUnknown
+	}
+	return f.paramValue(n, name)
+}
+
+func (f *Fake) paramValue(n int, name string) (any, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	t, err := f.track(n)
@@ -261,9 +271,12 @@ func (f *Fake) ReadParam(n int, name string, timeout time.Duration) (any, error)
 	if err := f.delay(timeout); err != nil {
 		return nil, err
 	}
-	return f.GetParam(n, name)
+	return f.paramValue(n, name)
 }
 func (f *Fake) ConfirmParam(n int, name string, timeout time.Duration) (any, error) {
+	if f.unconfirmed {
+		return nil, daw.ErrValueUnknown
+	}
 	return f.ReadParam(n, name, timeout)
 }
 func (f *Fake) Tracks(timeout time.Duration) ([]daw.Track, error) {
@@ -272,10 +285,14 @@ func (f *Fake) Tracks(timeout time.Duration) ([]daw.Track, error) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	out := make([]daw.Track, len(f.session.Tracks)+1)
-	out[0] = daw.Track{Number: 0, Name: "Master"}
+	// Sessions that name their first track "Master" model the master
+	// themselves; listing a second Master at 0 made models pick either one.
+	var out []daw.Track
+	if len(f.session.Tracks) == 0 || f.session.Tracks[0].Name != "Master" {
+		out = append(out, daw.Track{Number: 0, Name: "Master"})
+	}
 	for i, t := range f.session.Tracks {
-		out[i+1] = daw.Track{Number: i + 1, Name: t.Name}
+		out = append(out, daw.Track{Number: i + 1, Name: t.Name})
 	}
 	return out, nil
 }
@@ -391,11 +408,11 @@ func (f *Fake) Probe(timeout time.Duration) bool { return f.delay(timeout) == ni
 func (f *Fake) Snapshot() map[string]any {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	values := map[string]any{}
+	values := map[string]any{"Transport/playing": f.playing}
 	for _, t := range f.session.Tracks {
 		prefix := t.Name + "/"
 		values[prefix+"volume"] = t.Volume
-		values[prefix+"pan"] = t.Pan
+		values[prefix+"pan"] = (t.Pan + 1) / 2
 		values[prefix+"mute"] = t.Mute
 		values[prefix+"solo"] = t.Solo
 		for i, dest := range f.session.Tracks {

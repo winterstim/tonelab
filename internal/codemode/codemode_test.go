@@ -494,10 +494,10 @@ func TestSandboxSanitizesHostileTrackNames(t *testing.T) {
 		t.Fatalf("unexpected error: %+v", res.Error)
 	}
 	tracks, ok := res.Value.([]any)
-	if !ok || len(tracks) != 3 {
-		t.Fatalf("expected 3 tracks, got %#v", res.Value)
+	if !ok || len(tracks) != 2 {
+		t.Fatalf("expected 2 tracks, got %#v", res.Value)
 	}
-	guitar := tracks[2].(map[string]any)["name"].(string)
+	guitar := tracks[1].(map[string]any)["name"].(string)
 	if strings.ContainsAny(guitar, "\n\r\t\x1b") {
 		t.Fatalf("control chars survived in daw.listTracks(): %q", guitar)
 	}

@@ -29,8 +29,10 @@ func LoadFile(path string) (*dawtest.Fake, error) {
 		return nil, err
 	}
 	var fixture struct {
-		PanScale string `json:"pan_scale"`
-		Tracks   []struct {
+		Playing     bool
+		Unconfirmed bool
+		PanScale    string `json:"pan_scale"`
+		Tracks      []struct {
 			Number      int
 			Name        string
 			Volume, Pan float64
@@ -55,11 +57,13 @@ func LoadFile(path string) (*dawtest.Fake, error) {
 		}
 		ids[t.Name] = t.Number
 	}
-	var session dawtest.Session
+	session := dawtest.Session{Playing: fixture.Playing, Unconfirmed: fixture.Unconfirmed}
 	for _, t := range fixture.Tracks {
 		track := dawtest.Track{Name: t.Name, Volume: t.Volume, Pan: t.Pan, Mute: t.Mute, Solo: t.Solo, Sends: map[string]float64{}}
-		if strings.HasPrefix(fixture.PanScale, "fl_native") {
-			track.Pan = (track.Pan + 1) / 2
+		// The fake stores pan in FL's native -1..1 scale. Fixtures without
+		// pan_scale "fl_native" use the 0..1 scale of the client.
+		if !strings.HasPrefix(fixture.PanScale, "fl_native") {
+			track.Pan = track.Pan*2 - 1
 		}
 		for dest, v := range t.Sends {
 			if ids[dest] == 0 {

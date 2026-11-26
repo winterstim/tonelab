@@ -97,7 +97,7 @@ func TestToolFailureIsFedBackToTheModel(t *testing.T) {
 	for _, msg := range second.Messages {
 		body += string(msg)
 	}
-	if !strings.Contains(body, "param_not_found") {
+	if !strings.Contains(body, "invalid_arguments") {
 		t.Fatalf("expected the failure code to reach the model, got: %s", body)
 	}
 	if !strings.Contains(body, "call_1") {
@@ -372,18 +372,18 @@ func TestConfirmedChangesAreReported(t *testing.T) {
 	orchestrator, _ := newOrchestrator(t, backend,
 		llmtest.Turn{ToolCalls: []llmtest.ToolCall{{
 			ID: "call_1", Name: "set_param",
-			Arguments: `{"track_id":4,"param_name":"volume","value":0.3}`,
+			Arguments: `{"track_id":1,"param_name":"volume","value":0.3}`,
 		}}},
 		llmtest.Turn{Content: "Done."},
 	)
 
-	response := orchestrator.Send("turn track 4 down")
+	response := orchestrator.Send("turn track 1 down")
 
 	if len(response.Changed) != 1 {
 		t.Fatalf("expected one reported change, got %v", response.Changed)
 	}
 	change := response.Changed[0]
-	if change.Track != 4 || change.Param != "volume" || change.Confirmed != 0.3 {
+	if change.Track != 1 || change.Param != "volume" || change.Confirmed != 0.3 {
 		t.Fatalf("unexpected change %+v", change)
 	}
 }
@@ -626,8 +626,8 @@ func TestCodeModeExecutesRunScriptWithFakeLLM(t *testing.T) {
 	backend.values["volume"] = 0.25
 	server := llmtest.New(t,
 		llmtest.Turn{ToolCalls: []llmtest.ToolCall{{
-			ID:   "call_script",
-			Name: "run_script",
+			ID:        "call_script",
+			Name:      "run_script",
 			Arguments: `{"script":"const tracks = daw.listTracks(); const vocals = tracks.find(t => t.name === 'Vocals'); daw.setParam(vocals.number, 'volume', 0.25); return { track: vocals.number };"}`,
 		}}},
 		llmtest.Turn{Content: "Turned Vocals volume down to 0.25."},
@@ -646,8 +646,12 @@ func TestCodeModeExecutesRunScriptWithFakeLLM(t *testing.T) {
 		t.Fatalf("expected 2 LLM calls, got %d", len(server.Requests()))
 	}
 	sentTools := server.Requests()[0].Tools
-	if len(sentTools) != 1 || sentTools[0].Function.Name != "run_script" {
-		t.Fatalf("expected only run_script tool in code mode, got %+v", sentTools)
+	var names []string
+	for _, tool := range sentTools {
+		names = append(names, tool.Function.Name)
+	}
+	if strings.Join(names, ",") != "run_script,play,stop,undo" {
+		t.Fatalf("expected run_script plus undo, play and stop in code mode, got %v", names)
 	}
 	if !strings.Contains(sentTools[0].Function.Description, "daw") || !strings.Contains(sentTools[0].Function.Description, "setParam") {
 		t.Errorf("run_script description missing generated daw API declaration: %q", sentTools[0].Function.Description)
@@ -713,8 +717,8 @@ func TestHostileDAWNamesReachModelSanitizedAndQuoted(t *testing.T) {
 	server := llmtest.New(t,
 		// Turn 1: list_tracks -> find_params -> set_fx_param -> answer (also populates KnownTracks for Turn 2)
 		llmtest.Turn{ToolCalls: []llmtest.ToolCall{{ID: "c1", Name: "list_tracks", Arguments: `{}`}}},
-		llmtest.Turn{ToolCalls: []llmtest.ToolCall{{ID: "c2", Name: "find_params", Arguments: `{"track_id":2,"query":"wet"}`}}},
-		llmtest.Turn{ToolCalls: []llmtest.ToolCall{{ID: "c3", Name: "set_fx_param", Arguments: `{"track_id":2,"fx_id":1,"param_id":1,"value":0.65}`}}},
+		llmtest.Turn{ToolCalls: []llmtest.ToolCall{{ID: "c2", Name: "list_fx", Arguments: `{"track_id":2}`}}},
+		llmtest.Turn{ToolCalls: []llmtest.ToolCall{{ID: "c3", Name: "set_plugin_param", Arguments: `{"track_id":2,"fx_id":1,"name":"Wet","value":0.65}`}}},
 		llmtest.Turn{Content: "Set Guitar Reverb Wet to 65%."},
 		// Turn 2: prompt carries KnownTracks()
 		llmtest.Turn{Content: "Track 2 is Guitar."},

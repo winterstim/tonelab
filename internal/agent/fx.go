@@ -134,64 +134,6 @@ func (t *Tools) ShareChains(c *ChainCache) {
 
 func ptr(r Result) *Result { return &r }
 
-func (t *Tools) fxDefinitions() []Tool {
-	track := map[string]any{"type": "integer", "minimum": 1}
-	return []Tool{
-		{
-			Name:        "list_fx",
-			Description: "List the effects on a track by number and name. For parameters use find_params.",
-			InputSchema: map[string]any{
-				"type":       "object",
-				"properties": map[string]any{"track_id": track},
-				"required":   []string{"track_id"},
-			},
-		},
-		{
-			Name: "find_params",
-			Description: "Find effect parameters on a track by words (\"reverb mix\"). Returns fx_id and param_id for " +
-				"set_fx_param/get_fx_param. kind \"switch\" takes 0 or 1; \"list\" with N steps takes (position-1)/(N-1); " +
-				"no kind is continuous 0.0 to 1.0.",
-			InputSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"track_id": track,
-					"query":    map[string]any{"type": "string"},
-				},
-				"required": []string{"track_id", "query"},
-			},
-		},
-		{
-			Name:        "get_fx_param",
-			Description: "Read an effect parameter found by find_params. 0.0 to 1.0.",
-			InputSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"track_id": track,
-					"fx_id":    map[string]any{"type": "integer", "minimum": 1},
-					"param_id": map[string]any{"type": "integer", "minimum": 1},
-				},
-				"required": []string{"track_id", "fx_id", "param_id"},
-			},
-		},
-		{
-			Name:   "set_fx_param",
-			Effect: Changes,
-			Description: "Set an effect parameter found by find_params. 0.0 to 1.0, never dB, Hz or percent; " +
-				"a switch takes 0 or 1. Returns what the DAW reports, which the plugin may round.",
-			InputSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"track_id": track,
-					"fx_id":    map[string]any{"type": "integer", "minimum": 1},
-					"param_id": map[string]any{"type": "integer", "minimum": 1},
-					"value":    map[string]any{"type": "number", "minimum": 0, "maximum": 1},
-				},
-				"required": []string{"track_id", "fx_id", "param_id", "value"},
-			},
-		},
-	}
-}
-
 type fxArgs struct {
 	TrackID any     `json:"track_id"`
 	FXID    any     `json:"fx_id"`
