@@ -4,10 +4,8 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"math"
 	"os"
-	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -17,20 +15,78 @@ import (
 
 // Session describes mixer and plugin state for an in-memory DAW fixture.
 type Session struct {
-	Tracks      []Track `json:"tracks"`
-	Playing     bool    `json:"playing,omitempty"`
-	Unconfirmed bool    `json:"unconfirmed,omitempty"`
+	Tracks         []Track         `json:"tracks"`
+	Channels       []Channel       `json:"channels,omitempty"`
+	Patterns       []Pattern       `json:"patterns,omitempty"`
+	PlaylistTracks []PlaylistTrack `json:"playlist_tracks,omitempty"`
+	Markers        []string        `json:"markers,omitempty"`
+	Position       float64         `json:"position,omitempty"`
+	LoopMode       string          `json:"loop_mode,omitempty"`
+	TempoBPM       float64         `json:"tempo_bpm,omitempty"`
+	Recording      bool            `json:"recording,omitempty"`
+	Metronome      bool            `json:"metronome,omitempty"`
+	Precount       bool            `json:"precount,omitempty"`
+	Playing        bool            `json:"playing,omitempty"`
+	Unconfirmed    bool            `json:"unconfirmed,omitempty"`
+}
+
+// PlaylistTrack stores playlist track header state for a fixture track.
+type PlaylistTrack struct {
+	Name     string `json:"name"`
+	Color    string `json:"color,omitempty"`
+	Muted    bool   `json:"muted,omitempty"`
+	Soloed   bool   `json:"soloed,omitempty"`
+	Selected bool   `json:"selected,omitempty"`
+}
+
+// Pattern stores pattern metadata for a fixture pattern.
+type Pattern struct {
+	Name     string `json:"name"`
+	Length   int    `json:"length_beats,omitempty"`
+	Color    string `json:"color,omitempty"`
+	Selected bool   `json:"selected,omitempty"`
+}
+
+// Channel stores channel rack state for a fixture channel.
+type Channel struct {
+	Name        string               `json:"name"`
+	Type        int                  `json:"type"`
+	TypeName    string               `json:"type_name,omitempty"`
+	TargetTrack int                  `json:"target_track"`
+	Color       string               `json:"color,omitempty"`
+	Volume      float64              `json:"volume"`
+	Pan         float64              `json:"pan"`
+	Pitch       float64              `json:"pitch"`
+	PitchCents  int                  `json:"pitch_cents,omitempty"`
+	Muted       bool                 `json:"muted,omitempty"`
+	Soloed      bool                 `json:"soloed,omitempty"`
+	Selected    bool                 `json:"selected,omitempty"`
+	Steps       map[int]map[int]bool `json:"steps,omitempty"`
 }
 
 // Track stores mixer state and plugin slots for a fixture track.
 type Track struct {
-	Name    string             `json:"name"`
-	Volume  float64            `json:"volume"`
-	Pan     float64            `json:"pan"`
-	Mute    bool               `json:"mute"`
-	Solo    bool               `json:"solo"`
-	Sends   map[string]float64 `json:"sends"`
-	Plugins []Plugin           `json:"plugins"`
+	Name             string             `json:"name"`
+	Volume           float64            `json:"volume"`
+	Pan              float64            `json:"pan"`
+	Mute             bool               `json:"mute"`
+	Solo             bool               `json:"solo"`
+	Sends            map[string]float64 `json:"sends"`
+	Plugins          []Plugin           `json:"plugins"`
+	Color            string             `json:"color,omitempty"`
+	Armed            bool               `json:"armed,omitempty"`
+	StereoSep        float64            `json:"stereo_sep,omitempty"`
+	PolarityReversed bool               `json:"polarity_reversed,omitempty"`
+	SwapChannels     bool               `json:"swap_channels,omitempty"`
+	SlotsDisabled    bool               `json:"slots_disabled,omitempty"`
+	EQ               []EQBand           `json:"eq,omitempty"`
+}
+
+// EQBand stores one band of a mixer track's 3-band EQ in a fixture session.
+type EQBand struct {
+	Gain      float64 `json:"gain"`
+	Frequency float64 `json:"frequency"`
+	Bandwidth float64 `json:"bandwidth"`
 }
 
 // Plugin stores the controls available in one fixture slot.
@@ -57,6 +113,13 @@ type Fake struct {
 	playing          bool
 	seen             time.Time
 	unconfirmed      bool
+	activePattern    int
+	patternCount     int
+	channelEditors   map[int]bool
+	markerCursor     int
+	playbackSpeed    float64
+	windows          map[string]*daw.WindowInfo
+	hintMsg          string
 }
 
 var _ daw.UndoGrouper = (*Fake)(nil)
@@ -439,29 +502,6 @@ func (f *Fake) ConfirmFXParam(t, x, p int, timeout time.Duration) (float64, erro
 func (f *Fake) LastSeen() time.Time              { f.mu.Lock(); defer f.mu.Unlock(); return f.seen }
 func (f *Fake) Probe(timeout time.Duration) bool { return f.delay(timeout) == nil }
 
-// Snapshot returns the current mixer state keyed by track and control name.
-func (f *Fake) Snapshot() map[string]any {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	values := map[string]any{"Transport/playing": f.playing}
-	for _, t := range f.session.Tracks {
-		prefix := t.Name + "/"
-		values[prefix+"volume"] = t.Volume
-		values[prefix+"pan"] = (t.Pan + 1) / 2
-		values[prefix+"mute"] = t.Mute
-		values[prefix+"solo"] = t.Solo
-		for i, dest := range f.session.Tracks {
-			values[prefix+"send:"+dest.Name] = t.Sends[strconv.Itoa(i+1)]
-		}
-		for _, p := range t.Plugins {
-			for _, v := range p.Params {
-				values[prefix+"fx:"+p.Name+":"+v.Name] = v.Value
-			}
-		}
-	}
-	return values
-}
-
 func (f *Fake) ReadTrackSendVolume(track, destination int, timeout time.Duration) (float64, error) {
 	state, err := f.ReadSendState(track, destination, timeout)
 	return state.Value, err
@@ -519,7 +559,23 @@ func (f *Fake) TransportState(timeout time.Duration) (daw.TransportState, error)
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return daw.TransportState{Playing: f.playing}, nil
+	mode := f.session.LoopMode
+	if mode == "" {
+		mode = daw.LoopSong
+	}
+	tempo := f.session.TempoBPM
+	if tempo == 0 {
+		tempo = 120
+	}
+	return daw.TransportState{
+		Playing:   f.playing,
+		Position:  f.session.Position,
+		LoopMode:  mode,
+		Recording: f.session.Recording,
+		TempoBPM:  tempo,
+		Metronome: f.session.Metronome,
+		Precount:  f.session.Precount,
+	}, nil
 }
 
 func (f *Fake) ReadVolumeDB(track int, timeout time.Duration) (float64, error) {
@@ -535,18 +591,4 @@ func (f *Fake) Export() (Session, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return cloneSession(f.session), f.playing
-}
-
-func cloneSession(session Session) Session {
-	session.Tracks = slices.Clone(session.Tracks)
-	for i := range session.Tracks {
-		track := &session.Tracks[i]
-		track.Sends = maps.Clone(track.Sends)
-		track.Plugins = slices.Clone(track.Plugins)
-		for j := range track.Plugins {
-			plugin := &track.Plugins[j]
-			plugin.Params = slices.Clone(plugin.Params)
-		}
-	}
-	return session
 }

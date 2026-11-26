@@ -39,6 +39,65 @@ type fakeFL struct {
 	tick       time.Duration
 	closed     bool
 	undo       []func()
+	channels   []fakeFLChannel
+	pattern    int
+	patterns   int
+	patList    []fakeFLPattern
+	plTracks   []fakeFLPlaylistTrack
+	markers    []string
+	markerIdx  int
+	position   float64
+	loopMode   string
+	speed      float64
+	recording  bool
+	tempoBPM   float64
+	metronome  bool
+	precount   bool
+	trColor    []int
+	trArmed    []bool
+	trStereo   []float64
+	trPolarity []bool
+	trSwap     []bool
+	trSlotsOff []bool
+	trEQ       [][3]fakeFLEQ
+	windows    map[string]*daw.WindowInfo
+	hintMsg    string
+}
+
+type fakeFLEQ struct {
+	gain float64
+	freq float64
+	bw   float64
+}
+
+type fakeFLPlaylistTrack struct {
+	name     string
+	color    int
+	muted    bool
+	soloed   bool
+	selected bool
+}
+
+type fakeFLPattern struct {
+	name     string
+	length   int
+	color    int
+	selected bool
+}
+
+type fakeFLChannel struct {
+	name        string
+	ctype       int
+	targetTrack int
+	color       int
+	volume      float64
+	pan         float64
+	pitch       float64
+	cents       int
+	muted       bool
+	soloed      bool
+	selected    bool
+	steps       map[int]map[int]bool
 }
 
 type fakeFLGenerator struct {
@@ -74,6 +133,37 @@ func newFakeFL() *fakeFL {
 			3: {to: 1, plugin: fakeFLPlugin{name: "Ample Guitar LP", params: []string{"M-Mic 1 Vol", "M-Pan"}, values: []float64{0.6, 0.5}, strs: []string{"0.60", "-0.00"}}},
 			4: {to: 2, plugin: fakeFLPlugin{name: "FLEX", params: []string{"Tone"}, values: []float64{0.66}, strs: []string{"66%"}}},
 		},
+		channels: []fakeFLChannel{
+			{name: "Kick", ctype: 0, targetTrack: 1, color: 0x336699, volume: 0.78125, steps: map[int]map[int]bool{}},
+			{name: "FLEX", ctype: 2, targetTrack: 2, color: 0x996633, volume: 0.8, steps: map[int]map[int]bool{}},
+		},
+		pattern:  1,
+		patterns: 2,
+		patList: []fakeFLPattern{
+			{name: "Pattern 1", length: 16, color: 0xFA7C5C, selected: true},
+			{name: "Chorus", length: 32, color: 0x5C5CFA},
+		},
+		plTracks: []fakeFLPlaylistTrack{
+			{name: "Track 1", color: 0x80786E},
+			{name: "Drums", color: 0x3344AA},
+		},
+		markers:    []string{"Intro", "Drop"},
+		loopMode:   daw.LoopSong,
+		speed:      1.0,
+		tempoBPM:   120.0,
+		trColor:    make([]int, 4),
+		trArmed:    make([]bool, 4),
+		trStereo:   make([]float64, 4),
+		trPolarity: make([]bool, 4),
+		trSwap:     make([]bool, 4),
+		trSlotsOff: make([]bool, 4),
+		trEQ: func() [][3]fakeFLEQ {
+			rows := make([][3]fakeFLEQ, 4)
+			for i := range rows {
+				rows[i] = [3]fakeFLEQ{{0.5, 0.25, 0.5}, {0.5, 0.5, 0.5}, {0.5, 0.75, 0.5}}
+			}
+			return rows
+		}(),
 		tick: 5 * time.Millisecond,
 	}
 }
@@ -163,7 +253,15 @@ func (f *fakeFL) handle(r map[string]any) map[string]any {
 		f.playing = r["op"] == "play"
 		return map[string]any{"ok": true}
 	case "transport_state":
-		return map[string]any{"playing": f.playing, "position": 0.0}
+		return map[string]any{
+			"playing":   f.playing,
+			"position":  f.position,
+			"loop_mode": f.loopMode,
+			"recording": f.recording,
+			"tempo_bpm": f.tempoBPM,
+			"metronome": f.metronome,
+			"precount":  f.precount,
+		}
 
 	case "undo":
 		if len(f.undo) > 0 {
@@ -172,9 +270,33 @@ func (f *fakeFL) handle(r map[string]any) map[string]any {
 		}
 		return map[string]any{"ok": true}
 	}
+	if op, _ := r["op"].(string); strings.HasPrefix(op, "ch") {
+		return f.handleChannels(op, r)
+	}
+	if op, _ := r["op"].(string); strings.HasPrefix(op, "pat") {
+		return f.handlePatterns(op, r)
+	}
+	if op, _ := r["op"].(string); strings.HasPrefix(op, "plug") {
+		return f.handlePluginControl(op, r)
+	}
+	if op, _ := r["op"].(string); strings.HasPrefix(op, "ui") {
+		return f.handleUI(op, r)
+	}
+	if op, _ := r["op"].(string); strings.HasPrefix(op, "pl") {
+		return f.handlePlaylist(op, r)
+	}
+	if op, _ := r["op"].(string); strings.HasPrefix(op, "marker") {
+		return f.handleMarkers(op, r)
+	}
+	if op, _ := r["op"].(string); strings.HasPrefix(op, "trset_") {
+		return f.handleTransportSet(op, r)
+	}
 	track := num("track")
 	if track < 0 || track >= len(f.tracks) {
 		return map[string]any{"error": "no such track"}
+	}
+	if op, _ := r["op"].(string); strings.HasPrefix(op, "mix") {
+		return f.handleMixerExtra(op, track, r)
 	}
 	switch r["op"] {
 	case "get":

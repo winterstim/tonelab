@@ -24,16 +24,33 @@ func LoadSession(root, name string) (*dawtest.Fake, error) {
 }
 
 type sessionFixture struct {
-	Playing     bool
-	Unconfirmed bool
-	PanScale    string `json:"pan_scale"`
-	Tracks      []struct {
-		Number      int
-		Name        string
-		Volume, Pan float64
-		Mute, Solo  bool
-		Sends       map[string]float64
-		Plugins     []struct {
+	Playing        bool
+	Unconfirmed    bool
+	PanScale       string                  `json:"pan_scale"`
+	Position       float64                 `json:"position"`
+	LoopMode       string                  `json:"loop_mode"`
+	TempoBPM       float64                 `json:"tempo_bpm"`
+	Recording      bool                    `json:"recording"`
+	Metronome      bool                    `json:"metronome"`
+	Precount       bool                    `json:"precount"`
+	Markers        []string                `json:"markers"`
+	Channels       []dawtest.Channel       `json:"channels"`
+	Patterns       []dawtest.Pattern       `json:"patterns"`
+	PlaylistTracks []dawtest.PlaylistTrack `json:"playlist_tracks"`
+	Tracks         []struct {
+		Number           int
+		Name             string
+		Volume, Pan      float64
+		Mute, Solo       bool
+		Color            string  `json:"color"`
+		Armed            bool    `json:"armed"`
+		StereoSep        float64 `json:"stereo_sep"`
+		PolarityReversed bool    `json:"polarity_reversed"`
+		SwapChannels     bool    `json:"swap_channels"`
+		SlotsDisabled    bool    `json:"slots_disabled"`
+		EQ               []dawtest.EQBand
+		Sends            map[string]float64
+		Plugins          []struct {
 			Name   string
 			Params map[string]float64
 		}
@@ -55,9 +72,36 @@ func LoadFile(path string) (*dawtest.Fake, error) {
 	if err != nil {
 		return nil, err
 	}
-	session := dawtest.Session{Playing: fixture.Playing, Unconfirmed: fixture.Unconfirmed}
+	session := dawtest.Session{
+		Playing:        fixture.Playing,
+		Unconfirmed:    fixture.Unconfirmed,
+		Position:       fixture.Position,
+		LoopMode:       fixture.LoopMode,
+		TempoBPM:       fixture.TempoBPM,
+		Recording:      fixture.Recording,
+		Metronome:      fixture.Metronome,
+		Precount:       fixture.Precount,
+		Markers:        fixture.Markers,
+		Channels:       fixture.Channels,
+		Patterns:       fixture.Patterns,
+		PlaylistTracks: fixture.PlaylistTracks,
+	}
 	for _, t := range fixture.Tracks {
-		track := dawtest.Track{Name: t.Name, Volume: t.Volume, Pan: t.Pan, Mute: t.Mute, Solo: t.Solo, Sends: map[string]float64{}}
+		track := dawtest.Track{
+			Name:             t.Name,
+			Volume:           t.Volume,
+			Pan:              t.Pan,
+			Mute:             t.Mute,
+			Solo:             t.Solo,
+			Color:            t.Color,
+			Armed:            t.Armed,
+			StereoSep:        t.StereoSep,
+			PolarityReversed: t.PolarityReversed,
+			SwapChannels:     t.SwapChannels,
+			SlotsDisabled:    t.SlotsDisabled,
+			EQ:               t.EQ,
+			Sends:            map[string]float64{},
+		}
 		// The fake stores pan in FL's native -1..1 scale. Fixtures without
 		// pan_scale "fl_native" use the 0..1 scale of the client.
 		if !strings.HasPrefix(fixture.PanScale, "fl_native") {

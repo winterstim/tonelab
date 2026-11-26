@@ -72,7 +72,7 @@ func sanitizeToolResult(toolName string, res ToolResult) ToolResult {
 		return res
 	}
 	switch toolName {
-	case "list_tracks", "list_fx", "list_plugin_params", "find_params", "get_fx_param", "set_fx_param", "set_plugin_param":
+	case "list_tracks", "list_fx", "list_plugin_params", "find_params", "get_fx_param", "set_fx_param", "set_plugin_param", "channel_read", "channel", "pattern_read", "pattern", "playlist_read", "playlist_track", "marker_read", "marker", "mixer_read", "mixer_extra":
 		res.Value = sanitizeDAWValue(res.Value)
 	}
 	return res

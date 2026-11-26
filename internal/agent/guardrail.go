@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+
+	"github.com/winterstim/tonelab/internal/daw"
 )
 
 // DefaultMaxUnnamedTracks caps how many distinct unnamed tracks one turn may
@@ -15,6 +17,8 @@ const DefaultMaxUnnamedTracks = 4
 // unnamedTrackPattern matches generic DAW default track names such as FL
 // Studio's "Insert N" or generic "Track N" (case-insensitive).
 var unnamedTrackPattern = regexp.MustCompile(`(?i)^(?:insert|track)(?:\s*#?\s*\d+)?$`)
+
+var unnamedChannelPattern = regexp.MustCompile(`(?i)^(?:channel|sampler)(?:\s*#?\s*\d+)?$`)
 
 // IsUnnamedTrackName reports whether a track name is blank or a generic default
 // track name rather than a user-assigned track name. "Master" is always named.
@@ -29,14 +33,26 @@ func IsUnnamedTrackName(name string) bool {
 	return unnamedTrackPattern.MatchString(trimmed)
 }
 
+// IsUnnamedChannelName reports whether a channel rack name is blank or a generic
+// default such as "Channel 1" or "Sampler".
+func IsUnnamedChannelName(name string) bool {
+	trimmed := strings.TrimSpace(name)
+	return trimmed == "" || unnamedChannelPattern.MatchString(trimmed)
+}
+
 type unnamedGuardKey struct{}
 
 type unnamedTrackGuard struct {
-	mu     sync.Mutex
-	limit  int
-	tracks map[int]struct{}
-	names  map[int]string
-	loaded bool
+	mu             sync.Mutex
+	limit          int
+	tracks         map[int]struct{}
+	channels       map[int]struct{}
+	playlistTracks map[int]struct{}
+	names          map[int]string
+	channelNames   map[int]string
+	playlistNames  map[int]string
+	loaded         bool
+	chanLoaded     bool
 }
 
 func newUnnamedTrackGuard(limit int) *unnamedTrackGuard {
@@ -44,8 +60,11 @@ func newUnnamedTrackGuard(limit int) *unnamedTrackGuard {
 		limit = DefaultMaxUnnamedTracks
 	}
 	return &unnamedTrackGuard{
-		limit:  limit,
-		tracks: map[int]struct{}{},
+		limit:          limit,
+		tracks:         map[int]struct{}{},
+		channels:       map[int]struct{}{},
+		playlistTracks: map[int]struct{}{},
+		playlistNames:  map[int]string{},
 	}
 }
 
@@ -115,29 +134,99 @@ func (t *Tools) guardUnnamedTrack(ctx context.Context, trackID int) *Result {
 		return nil
 	}
 	g := t.unnamedGuard(ctx)
-	if !IsUnnamedTrackName(t.resolveTrackName(g, trackID)) {
+	return guardUnnamedEntry(g, g.tracks, trackID, IsUnnamedTrackName(t.resolveTrackName(g, trackID)),
+		"unnamed_track_limit", "track", "tracks")
+}
+
+// guardUnnamedChannel enforces the per-turn limit on distinct unnamed channels
+// mutated in the channel rack.
+func (t *Tools) guardUnnamedChannel(ctx context.Context, channelID int) *Result {
+	if channelID < 1 {
 		return nil
 	}
+	g := t.unnamedGuard(ctx)
+	return guardUnnamedEntry(g, g.channels, channelID, IsUnnamedChannelName(t.resolveChannelName(g, channelID)),
+		"unnamed_channel_limit", "channel", "channels")
+}
 
+// guardUnnamedPlaylistTrack enforces the per-turn limit on distinct unnamed
+// playlist tracks mutated.
+func (t *Tools) guardUnnamedPlaylistTrack(ctx context.Context, trackID int) *Result {
+	if trackID < 1 {
+		return nil
+	}
+	g := t.unnamedGuard(ctx)
+	return guardUnnamedEntry(g, g.playlistTracks, trackID, IsUnnamedTrackName(t.resolvePlaylistTrackName(g, trackID)),
+		"unnamed_playlist_track_limit", "playlist track", "playlist tracks")
+}
+
+func (t *Tools) resolvePlaylistTrackName(g *unnamedTrackGuard, trackID int) string {
+	g.mu.Lock()
+	name, cached := g.playlistNames[trackID]
+	g.mu.Unlock()
+	if cached {
+		return name
+	}
+	if source, ok := t.daw.(daw.PlaylistClient); ok {
+		if pt, err := source.PlaylistTrack(trackID, readTimeout); err == nil {
+			name = asName(pt.Name)
+		}
+	}
+	g.mu.Lock()
+	if g.playlistNames == nil {
+		g.playlistNames = map[int]string{}
+	}
+	g.playlistNames[trackID] = name
+	g.mu.Unlock()
+	return name
+}
+
+func (t *Tools) resolveChannelName(g *unnamedTrackGuard, channelID int) string {
+	g.mu.Lock()
+	loaded := g.chanLoaded
+	name := g.channelNames[channelID]
+	g.mu.Unlock()
+	if loaded {
+		return name
+	}
+	names := map[int]string{}
+	if source, ok := t.daw.(daw.ChannelClient); ok {
+		if list, err := source.Channels(listTimeout); err == nil {
+			for _, ch := range list {
+				names[ch.Number] = asName(ch.Name)
+			}
+		}
+	}
+	g.mu.Lock()
+	if !g.chanLoaded {
+		g.channelNames = names
+		g.chanLoaded = true
+	}
+	name = g.channelNames[channelID]
+	g.mu.Unlock()
+	return name
+}
+
+func guardUnnamedEntry(g *unnamedTrackGuard, seen map[int]struct{}, id int, unnamed bool, code, singular, plural string) *Result {
+	if !unnamed {
+		return nil
+	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.tracks == nil {
-		g.tracks = map[int]struct{}{}
-	}
-	if _, already := g.tracks[trackID]; already {
+	if _, already := seen[id]; already {
 		return nil
 	}
 	limit := g.limit
 	if limit <= 0 {
 		limit = DefaultMaxUnnamedTracks
 	}
-	if len(g.tracks) >= limit {
-		res := failure("unnamed_track_limit", fmt.Sprintf(
-			"Stopped before mutating track %d: this request would modify more than %d unnamed tracks. Ask the user which specific tracks they meant before making further changes.",
-			trackID, limit,
+	if len(seen) >= limit {
+		res := failure(code, fmt.Sprintf(
+			"Stopped before mutating %s %d: this request would modify more than %d unnamed %s. Ask the user which specific %s they meant before making further changes.",
+			singular, id, limit, plural, plural,
 		))
 		return &res
 	}
-	g.tracks[trackID] = struct{}{}
+	seen[id] = struct{}{}
 	return nil
 }

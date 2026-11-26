@@ -84,21 +84,53 @@ func AssertClientContract(t *testing.T, client daw.Client) {
 		if err != nil {
 			t.Fatal(err)
 		}
-
 		for _, param := range params {
 			value := any(0.5)
 			if param.Kind == daw.Toggle {
 				value = true
 			}
-
 			err := client.SetParam(1, param.Name, value)
 			if err != nil && !errors.Is(err, daw.ErrParamKind) {
-				// ErrParamKind is allowed here only for a parameter whose
-				// addressing needs more than (track, name), such as a send.
 				t.Errorf("%s: reported as supported but rejected a valid value: %v", param.Name, err)
 			}
 		}
 	})
+	assertExtendedContracts(t, client)
+}
+
+func assertExtendedContracts(t *testing.T, client daw.Client) {
+	t.Helper()
+	if chClient, ok := client.(daw.ChannelClient); ok {
+		t.Run("channels", func(t *testing.T) {
+			AssertChannelContract(t, chClient)
+		})
+	}
+	if patClient, ok := client.(daw.PatternClient); ok {
+		t.Run("patterns", func(t *testing.T) {
+			AssertPatternContract(t, patClient)
+		})
+	}
+	if plClient, ok := client.(daw.PlaylistClient); ok {
+		t.Run("playlist", func(t *testing.T) {
+			AssertPlaylistContract(t, plClient)
+		})
+	}
+	AssertMarkerAndPositionContract(t, client)
+	if me, ok := client.(daw.MixerExtraClient); ok {
+		t.Run("mixer_extra", func(t *testing.T) {
+			AssertMixerExtraContract(t, me)
+		})
+	}
+	if pc, ok := client.(daw.PluginControlClient); ok {
+		t.Run("plugins_control", func(t *testing.T) {
+			AssertPluginControlContract(t, pc)
+		})
+	}
+	if wc, ok := client.(daw.WindowClient); ok {
+		t.Run("windows", func(t *testing.T) {
+			AssertWindowContract(t, wc)
+		})
+	}
 }
 
 func assertParameterCatalog(t *testing.T, client daw.Client) {

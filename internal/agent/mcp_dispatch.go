@@ -37,6 +37,36 @@ func (t *Tools) CallMCP(ctx context.Context, name string, args json.RawMessage) 
 			return t.sendLevel(ctx, name, args)
 		case "transport_state", "play", "stop":
 			return t.callTransport(ctx, name)
+		case "channel_read":
+			return t.callChannelRead(args)
+		case "channel":
+			return t.callChannelWrite(ctx, args)
+		case "pattern_read":
+			return t.callPatternRead(args)
+		case "pattern":
+			return t.callPatternWrite(ctx, args)
+		case "playlist_read":
+			return t.callPlaylistRead(args)
+		case "playlist_track":
+			return t.callPlaylistWrite(ctx, args)
+		case "marker_read":
+			return t.callMarkerRead(args)
+		case "marker":
+			return t.callMarkerWrite(ctx, args)
+		case "transport":
+			return t.callTransportControl(ctx, args)
+		case "mixer_read":
+			return t.callMixerExtraRead(args)
+		case "mixer_extra":
+			return t.callMixerExtraWrite(ctx, args)
+		case "plugin_info":
+			return t.callPluginInfo(args)
+		case "plugin_control":
+			return t.callPluginControlWrite(ctx, args)
+		case "window_read":
+			return t.callWindowRead(args)
+		case "window":
+			return t.callWindowWrite(args)
 		case "undo":
 			return t.undo(ctx)
 		default:

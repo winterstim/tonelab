@@ -12,9 +12,11 @@ You can use it from Claude Desktop, Claude Code, Codex or Cursor through MCP, fr
 
 ## What it can do
 
-It sets mixer volume in dB, pan, mute and solo. It creates sends between mixer tracks, sets their level and removes them. It changes any parameter of a plugin you have already loaded, by name. It can play and stop, and undo as many steps back as you like.
+It reads and changes mixer tracks: volume in dB, pan, mute, solo, track name and color, recording arm, stereo separation, polarity reverse, L/R swap, FX slot bypass, and the built-in 3-band track EQ. It creates, reads, and removes sends between mixer tracks, changes any named parameter on loaded plugins, checks preset counts, steps presets, and shows channel plugin windows.
 
-It can't load or remove plugins, edit patterns or the piano roll, or render audio, because FL Studio's scripting API doesn't allow any of that. It also can't hear your mix. The agent only sees parameter values. It runs on macOS with FL Studio 2026.
+Outside the mixer, it controls the channel rack (volume, pan, pitch, mute, solo, routing target, color, selection, quick quantize, and batched step-sequencer edits), patterns (list, create, clone, select, jump, rename, color), playlist track headers (rename, color, mute, solo, select), arrangement markers (list, add, jump), extended transport controls (play, stop, recording arm, song position, pattern/song loop mode, playback speed, tempo in BPM, metronome, precount), FL Studio window focus/visibility, and hint-bar messages. Every reversible edit reads back from FL Studio and records to Tonelab's own undo journal; non-undoable FL actions (`create`/`clone` pattern, `add` marker, `playback_speed`, `quick_quantize`, preset stepping, and window calls) are omitted from the undo journal and labeled as not undoable.
+
+It can't load or remove plugins, add or edit piano roll notes, delete playlist tracks or markers, or render audio, because FL Studio's scripting API does not expose those actions. It also can't hear your mix. The agent only sees state values reported by FL. It runs on macOS with FL Studio 2026.
 
 ## Install
 
@@ -74,7 +76,7 @@ If you want more, read the [architecture notes](docs/architecture.md), the five 
 
 ## Evals
 
-Tonelab has 195 eval scenarios: 143 for development and 52 held out, which I only run for final checks. They cover single edits, decibels, pan, sends, solo, plugin parameters, playback, multi-step requests, undo, vague requests that need a question back, requests to refuse, and prompt injection hidden in track names. A scenario passes only when the project ends up in the right state, and every rate comes with a 95% Wilson interval.
+Tonelab has 227 eval scenarios: 167 for development and 60 held out, which I only run for final checks. They cover single edits, decibels, pan, sends, solo, plugin parameters, preset/window controls, channel rack and step sequencer edits, patterns, playlist tracks, markers, transport controls, multi-step requests, undo, vague requests that need a question back, requests to refuse, and prompt injection hidden in track names. A scenario passes only when the project ends up in the right state, and every rate comes with a 95% Wilson interval.
 
 Results from 26 Nov 2026, three runs of every scenario on muse-spark-1.1, a small and cheap model:
 

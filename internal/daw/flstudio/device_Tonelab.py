@@ -8,11 +8,15 @@
 
 import json
 
-import device
+import arrangement
 import channels
+import device
 import general
+import midi
 import ui
 import mixer
+import patterns
+import playlist
 import plugins
 import transport
 
@@ -36,6 +40,384 @@ SET = {
 
 MAX_SLOTS = 10
 
+CHANNEL_TYPES = {
+    0: "sampler",
+    1: "hybrid",
+    2: "generator",
+    3: "layer",
+    4: "audio_clip",
+    5: "auto_clip",
+}
+
+
+def channel_snapshot(ch):
+    ctype = int(channels.getChannelType(ch))
+    return {
+        "n": ch + 1,
+        "name": channels.getChannelName(ch),
+        "type": ctype,
+        "type_name": CHANNEL_TYPES.get(ctype, "unknown"),
+        "target_track": int(channels.getTargetFxTrack(ch)),
+        "color": int(channels.getChannelColor(ch)) & 0xFFFFFF,
+        "volume": float(channels.getChannelVolume(ch)),
+        "volume_db": float(channels.getChannelVolume(ch, True)),
+        "pan": float(channels.getChannelPan(ch)),
+        "pitch": float(channels.getChannelPitch(ch, 0)),
+        "pitch_cents": int(channels.getChannelPitch(ch, 1)),
+        "muted": bool(channels.isChannelMuted(ch)),
+        "soloed": bool(channels.isChannelSolo(ch)),
+        "selected": bool(channels.isChannelSelected(ch)),
+    }
+
+
+def _set_channel_field(ch, param, request):
+    val = request.get("value")
+    if param == "name":
+        channels.setChannelName(ch, str(val))
+    elif param == "color":
+        channels.setChannelColor(ch, int(val) & 0xFFFFFF)
+    elif param == "target_track":
+        target = int(val)
+        if target < 0 or target >= mixer.trackCount() - 1:
+            return {"error": "no such track"}
+        channels.setTargetFxTrack(ch, target)
+    elif param == "volume":
+        channels.setChannelVolume(ch, float(val))
+    elif param == "pan":
+        channels.setChannelPan(ch, float(val))
+    elif param == "pitch":
+        mode = int(request.get("mode", 0))
+        if mode not in (0, 1):
+            return {"error": "unsupported pitch mode"}
+        channels.setChannelPitch(ch, float(val), mode)
+    elif param == "mute":
+        channels.muteChannel(ch, 1 if bool(val) else 0)
+    elif param == "solo":
+        channels.soloChannel(ch, 1 if bool(val) else 0)
+    elif param == "selected":
+        if request.get("exclusive"):
+            channels.selectOneChannel(ch)
+        else:
+            channels.selectChannel(ch, 1 if bool(val) else 0)
+    else:
+        return {"error": "no such channel parameter"}
+    return {"ok": True}
+
+
+def handle_channel(op, request):
+    count = channels.channelCount()
+    if op == "chlist":
+        return {"channels": [channel_snapshot(i) for i in range(count)]}
+    ch = int(request.get("channel", -1))
+    if ch < 0 or ch >= count:
+        return {"error": "no such channel"}
+    if op == "chget":
+        return channel_snapshot(ch)
+    if op == "chset":
+        return _set_channel_field(ch, request.get("param"), request)
+    if op == "chstepsget":
+        pat = int(request.get("pattern", 0))
+        active = patterns.patternNumber()
+        if pat > 0 and pat != active:
+            return {"error": "switch to pattern %d first to read its steps" % pat}
+        steps_n = max(1, min(64, int(request.get("steps", 16))))
+        return {"channel": ch + 1, "pattern": active, "steps": [{"step": i + 1, "on": bool(channels.getGridBit(ch, i))} for i in range(steps_n)]}
+    if op == "chstepsset":
+        pat = int(request.get("pattern", 0))
+        if pat > 0:
+            if pat > patterns.patternCount():
+                return {"error": "no such pattern"}
+            if pat != patterns.patternNumber():
+                patterns.jumpToPattern(pat)
+        for item in request.get("steps", []):
+            pos = int(item["step"]) - 1
+            if pos < 0:
+                return {"error": "step must be >= 1"}
+            channels.setGridBit(ch, pos, bool(item["on"]))
+        return {"ok": True}
+    if op == "chquantize":
+        channels.quickQuantize(ch, 1 if request.get("start_only", True) else 0)
+        return {"ok": True}
+    if op == "cheditor":
+        vis = request.get("visible", None)
+        channels.showEditor(ch, -1 if vis is None else (1 if bool(vis) else 0))
+        return {"ok": True}
+    return {"error": "unknown channel op %r" % op}
+
+
+def pattern_snapshot(idx):
+    return {
+        "n": idx,
+        "name": patterns.getPatternName(idx),
+        "active": patterns.patternNumber() == idx,
+        "length": int(patterns.getPatternLength(idx)),
+        "color": int(patterns.getPatternColor(idx)) & 0xFFFFFF,
+        "selected": bool(patterns.isPatternSelected(idx)),
+    }
+
+
+def handle_pattern(op, request):
+    count = max(patterns.patternCount(), patterns.patternNumber())
+    if op == "patlist":
+        return {"patterns": [pattern_snapshot(i) for i in range(1, count + 1)]}
+    if op == "patcreate":
+        patterns.findFirstNextEmptyPat(midi.FFNEP_FindFirst | midi.FFNEP_DontPromptName)
+        new_idx = patterns.patternNumber()
+        if request.get("name"):
+            patterns.setPatternName(new_idx, str(request["name"]))
+        return pattern_snapshot(new_idx)
+    if op == "patclone":
+        pat = int(request.get("pattern", patterns.patternNumber()))
+        if pat < 1 or pat > count:
+            return {"error": "no such pattern"}
+        patterns.clonePattern(pat)
+        return pattern_snapshot(patterns.patternNumber())
+    pat = int(request.get("pattern", 0))
+    if pat < 1 or pat > count:
+        return {"error": "no such pattern"}
+    if op == "patget":
+        return pattern_snapshot(pat)
+    if op == "patselect":
+        patterns.selectPattern(pat, 1 if bool(request.get("selected", True)) else 0)
+    elif op == "patjump":
+        patterns.jumpToPattern(pat)
+    elif op == "patname":
+        patterns.setPatternName(pat, str(request.get("name", "")))
+    elif op == "patcolor":
+        patterns.setPatternColor(pat, int(request.get("color", 0)) & 0xFFFFFF)
+    else:
+        return {"error": "unknown pattern op %r" % op}
+    return {"ok": True}
+
+
+def playlist_snapshot(idx):
+    return {
+        "n": idx,
+        "name": playlist.getTrackName(idx),
+        "color": int(playlist.getTrackColor(idx)) & 0xFFFFFF,
+        "muted": bool(playlist.isTrackMuted(idx)),
+        "soloed": bool(playlist.isTrackSolo(idx)),
+        "selected": bool(playlist.isTrackSelected(idx)),
+    }
+
+
+def handle_playlist(op, request):
+    total = playlist.trackCount()
+    if op == "pllist":
+        offset = max(0, int(request.get("offset", 0)))
+        limit = max(1, min(100, int(request.get("limit", 50))))
+        end = min(total, offset + limit)
+        return {"total": total, "tracks": [playlist_snapshot(i) for i in range(offset + 1, end + 1)]}
+    idx = int(request.get("track", 0))
+    if idx < 1 or idx > total:
+        return {"error": "no such playlist track"}
+    if op == "plget":
+        return playlist_snapshot(idx)
+    if op == "plset":
+        param = request.get("param")
+        val = request.get("value")
+        if param == "name":
+            playlist.setTrackName(idx, str(val))
+        elif param == "color":
+            playlist.setTrackColor(idx, int(val) & 0xFFFFFF)
+        elif param == "mute":
+            playlist.muteTrack(idx, 1 if bool(val) else 0)
+        elif param == "solo":
+            playlist.soloTrack(idx, 1 if bool(val) else 0)
+        elif param == "selected":
+            want = bool(val)
+            if bool(playlist.isTrackSelected(idx)) != want:
+                playlist.selectTrack(idx)
+        else:
+            return {"error": "no such playlist parameter"}
+        return {"ok": True}
+    return {"error": "unknown playlist op %r" % op}
+
+
+def handle_markers(op, request):
+    if op == "markers":
+        out = []
+        for i in range(128):
+            name = arrangement.getMarkerName(i)
+            if not name:
+                break
+            out.append({"index": i, "name": name})
+        return {"markers": out}
+    if op == "marker_add":
+        name = str(request.get("name", ""))
+        ticks = request.get("ticks", None)
+        t = int(ticks) if ticks is not None else int(arrangement.currentTime(0))
+        arrangement.addAutoTimeMarker(t, name)
+        return {"ok": True}
+    if op == "marker_jump":
+        delta = int(request.get("delta", 0))
+        if delta == 0:
+            return {"error": "delta must be non-zero"}
+        arrangement.jumpToMarker(delta, bool(request.get("select", False)))
+        return {"ok": True}
+    return {"error": "unknown marker op %r" % op}
+
+
+def handle_transport_set(op, request):
+    if op == "trset_pos":
+        transport.setSongPos(float(request.get("position", 0.0)))
+        return {"ok": True}
+    if op == "trset_loop":
+        want = 1 if request.get("mode") == "song" else 0
+        if transport.getLoopMode() != want:
+            transport.setLoopMode()
+        return {"ok": True}
+    if op == "trset_speed":
+        transport.setPlaybackSpeed(float(request.get("speed", 1.0)))
+        return {"ok": True}
+    if op == "trset_rec":
+        want = bool(request.get("enabled", False))
+        if bool(transport.isRecording()) != want:
+            transport.record()
+        return {"ok": True}
+    if op == "trset_tempo":
+        bpm = float(request.get("bpm", 120.0))
+        general.processRECEvent(midi.REC_Tempo, int(round(bpm * 1000)), midi.REC_Control | midi.REC_UpdateControl)
+        return {"ok": True}
+    if op == "trset_metro":
+        want = bool(request.get("enabled", False))
+        if bool(ui.isMetronomeEnabled()) != want:
+            transport.globalTransport(midi.FPT_Metronome, 1)
+        return {"ok": True}
+    if op == "trset_precount":
+        want = bool(request.get("enabled", False))
+        if bool(ui.isPrecountEnabled()) != want:
+            transport.globalTransport(midi.FPT_CountDown, 1)
+        return {"ok": True}
+    return {"error": "unknown transport op %r" % op}
+
+
+def handle_mixer_extra(op, track, request):
+    if op == "mixinfo":
+        return {
+            "n": track,
+            "name": "Master" if track == 0 else mixer.getTrackName(track),
+            "color": int(mixer.getTrackColor(track)) & 0xFFFFFF,
+            "armed": bool(mixer.isTrackArmed(track)),
+            "stereo_sep": float(mixer.getTrackStereoSep(track)),
+            "polarity_reversed": bool(mixer.isTrackRevPolarity(track)),
+            "swap_channels": bool(mixer.isTrackSwapChannels(track)),
+            "slots_enabled": bool(mixer.isTrackSlotsEnabled(track)),
+        }
+    if op == "mixset_extra":
+        param = request.get("param")
+        val = request.get("value")
+        if param == "name":
+            mixer.setTrackName(track, str(val))
+        elif param == "color":
+            mixer.setTrackColor(track, int(val) & 0xFFFFFF)
+        elif param == "armed":
+            if bool(mixer.isTrackArmed(track)) != bool(val):
+                mixer.armTrack(track)
+        elif param == "stereo_sep":
+            mixer.setTrackStereoSep(track, float(val))
+        elif param == "polarity":
+            mixer.revTrackPolarity(track, bool(val))
+        elif param == "swap_channels":
+            mixer.swapTrackChannels(track, bool(val))
+        elif param == "slots_enabled":
+            mixer.enableTrackSlots(track, bool(val))
+        else:
+            return {"error": "no such mixer extra parameter"}
+        return {"ok": True}
+    if op == "mixeq_get":
+        count = max(1, int(mixer.getEqBandCount()))
+        bands = []
+        for b in range(count):
+            bands.append({
+                "band": b + 1,
+                "gain": float(mixer.getEqGain(track, b, 0)),
+                "gain_db": float(mixer.getEqGain(track, b, 1)),
+                "frequency": float(mixer.getEqFrequency(track, b, 0)),
+                "frequency_hz": float(mixer.getEqFrequency(track, b, 1)),
+                "bandwidth": float(mixer.getEqBandwidth(track, b)),
+            })
+        return {"bands": bands}
+    if op == "mixeq_set":
+        b = int(request.get("band", -1))
+        if b < 0 or b >= mixer.getEqBandCount():
+            return {"error": "invalid EQ band"}
+        if "gain" in request:
+            mixer.setEqGain(track, b, float(request["gain"]))
+        if "frequency" in request:
+            mixer.setEqFrequency(track, b, float(request["frequency"]))
+        if "bandwidth" in request:
+            mixer.setEqBandwidth(track, b, float(request["bandwidth"]))
+        return {"ok": True}
+    if op == "mixlink":
+        ch = int(request.get("channel", -1))
+        if ch < 0 or ch >= channels.channelCount():
+            return {"error": "no such channel"}
+        mixer.setTrackNumber(track)
+        channels.selectOneChannel(ch)
+        mixer.linkTrackToChannel(midi.ROUTE_ToThis)
+        return {"ok": True}
+    return {"error": "unknown mixer op %r" % op}
+
+
+def handle_plugin_control(op, request):
+    index = int(request.get("index", -1))
+    slot = int(request.get("slot", -1))
+    if not plugins.isValid(index, slot):
+        return {"error": "no such plugin"}
+    if op == "plugpresets":
+        return {"count": int(plugins.getPresetCount(index, slot))}
+    if op == "plugpreset_step":
+        delta = int(request.get("delta", 1))
+        if delta >= 0:
+            plugins.nextPreset(index, slot)
+        else:
+            plugins.prevPreset(index, slot)
+        return {"ok": True}
+    if op == "plugwindow":
+        vis = bool(request.get("visible", True))
+        if slot < 0:
+            channels.showEditor(index, 1 if vis else 0)
+            return {"ok": True}
+        if not vis:
+            return {"error": "FL Studio cannot hide mixer FX plugin windows via scripting"}
+        mixer.focusEditor(index, slot)
+        return {"ok": True}
+    return {"error": "unknown plugin op %r" % op}
+
+
+WINDOWS = {
+    "mixer": midi.widMixer,
+    "channel_rack": midi.widChannelRack,
+    "playlist": midi.widPlaylist,
+    "piano_roll": midi.widPianoRoll,
+    "browser": midi.widBrowser,
+}
+
+
+def handle_ui(op, request):
+    if op == "uistate":
+        return {"windows": [{"name": k, "visible": bool(ui.getVisible(w)), "focused": bool(ui.getFocused(w))} for k, w in WINDOWS.items()]}
+    if op == "uihint":
+        ui.setHintMsg(str(request.get("message", "")))
+        return {"ok": True}
+    if op == "uiwin":
+        win = request.get("window", "")
+        wid = WINDOWS.get(win)
+        if wid is None:
+            return {"error": "unknown window %r" % win}
+        action = request.get("action")
+        if action == "show":
+            ui.showWindow(wid)
+        elif action == "hide":
+            ui.hideWindow(wid)
+        elif action == "focus":
+            ui.setFocused(wid)
+        else:
+            return {"error": "unknown window action %r" % action}
+        return {"ok": True}
+    return {"error": "unknown ui op %r" % op}
+
 
 def reply(request, body):
     body["id"] = request.get("id")
@@ -53,16 +435,40 @@ def handle(request):
         general.undoUp()
         return {"ok": True}
     if op == "transport_state":
-        return {"playing": bool(transport.isPlaying()), "position": float(transport.getSongPos())}
+        return {
+            "playing": bool(transport.isPlaying()),
+            "position": float(transport.getSongPos()),
+            "loop_mode": "song" if transport.getLoopMode() == 1 else "pattern",
+            "recording": bool(transport.isRecording()),
+            "tempo_bpm": float(mixer.getCurrentTempo(False)),
+            "metronome": bool(ui.isMetronomeEnabled()),
+            "precount": bool(ui.isPrecountEnabled()),
+        }
     if op == "play":
         transport.start()
         return {"ok": True}
     if op == "stop":
         transport.stop()
         return {"ok": True}
+    if op.startswith("marker"):
+        return handle_markers(op, request)
+    if op.startswith("trset_"):
+        return handle_transport_set(op, request)
+    if op.startswith("ch"):
+        return handle_channel(op, request)
+    if op.startswith("pat"):
+        return handle_pattern(op, request)
+    if op.startswith("pl"):
+        return handle_playlist(op, request)
+    if op.startswith("plug"):
+        return handle_plugin_control(op, request)
+    if op.startswith("ui"):
+        return handle_ui(op, request)
     track = int(request.get("track", -1))
     if track < 0 or track >= mixer.trackCount() - 1:
         return {"error": "no such track"}
+    if op.startswith("mix"):
+        return handle_mixer_extra(op, track, request)
     if op == "get":
         if request.get("name") == "volume_db":
             return {"value": float(mixer.getTrackVolume(track, 1))}

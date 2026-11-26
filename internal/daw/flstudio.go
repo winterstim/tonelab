@@ -108,7 +108,17 @@ func (f *FLStudio) ask(timeout time.Duration, request map[string]any) (map[strin
 
 var errNoReply = errors.New("no reply")
 
-var readOnlyOps = map[string]bool{"ping": true, "tracks": true, "get": true, "routeget": true, "fx": true, "params": true, "fxget": true, "transport_state": true}
+var readOnlyOps = map[string]bool{
+	"ping": true, "tracks": true, "get": true, "routeget": true, "fx": true,
+	"params": true, "fxget": true, "transport_state": true,
+	"chlist": true, "chget": true, "chstepsget": true,
+	"patlist": true, "patget": true,
+	"pllist": true, "plget": true,
+	"markers": true,
+	"mixinfo": true, "mixeq_get": true,
+	"plugpresets": true,
+	"uistate":     true,
+}
 
 func (f *FLStudio) askOnce(timeout time.Duration, request map[string]any) (map[string]any, error) {
 	f.mu.Lock()

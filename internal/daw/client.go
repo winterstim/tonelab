@@ -86,10 +86,15 @@ type VersionInfo struct {
 	ScriptingAPI int    `json:"scripting_api,omitempty"`
 }
 
-// TransportState reports playback and the normalized song position.
+// TransportState reports playback, position, loop mode, recording, tempo, and click state.
 type TransportState struct {
-	Playing  bool    `json:"playing"`
-	Position float64 `json:"position"`
+	Playing   bool    `json:"playing"`
+	Position  float64 `json:"position"`
+	LoopMode  string  `json:"loop_mode,omitempty"`
+	Recording bool    `json:"recording"`
+	TempoBPM  float64 `json:"tempo_bpm,omitempty"`
+	Metronome bool    `json:"metronome"`
+	Precount  bool    `json:"precount"`
 }
 
 // MarshalJSON adds the level in decibels, worked out from the fader curve

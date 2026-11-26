@@ -28,6 +28,7 @@ func (t *Tools) MCPDefinitions() []Tool {
 	if _, ok := t.daw.(fxer); ok {
 		definitions = append(definitions, pluginDefinitions(trackProp)...)
 	}
+	definitions = append(definitions, t.extendedDefinitions()...)
 	if _, err := daw.FindParameter(t.daw, "send"); err == nil {
 		definitions = append(definitions, sendDefinitions()...)
 	}
@@ -35,9 +36,9 @@ func (t *Tools) MCPDefinitions() []Tool {
 	definitions = append(definitions,
 		Tool{
 			Name:        "transport_state",
-			Description: "Read whether FL Studio is playing and the normalized song position.",
+			Description: "Read playback state, normalized song position, loop mode, recording, tempo BPM, metronome, and precount.",
 			Effect:      Reads,
-			ReturnType:  "{ playing: boolean; position: number }",
+			ReturnType:  "{ playing: boolean; position: number; loop_mode?: string; recording?: boolean; tempo_bpm?: number; metronome?: boolean; precount?: boolean }",
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
 		},
 		Tool{
@@ -77,6 +78,47 @@ func (t *Tools) MCPDefinitions() []Tool {
 		props["cursor"] = map[string]any{"type": "integer", "minimum": 0}
 	}
 	return definitions
+}
+
+func (t *Tools) extendedDefinitions() []Tool {
+	var definitions []Tool
+	if _, ok := t.daw.(daw.ChannelClient); ok {
+		definitions = append(definitions, channelDefinitions()...)
+	}
+	if _, ok := t.daw.(daw.PatternClient); ok {
+		definitions = append(definitions, patternDefinitions()...)
+	}
+	if _, ok := t.daw.(daw.PlaylistClient); ok {
+		definitions = append(definitions, playlistDefinitions()...)
+	}
+	_, hasMarker := t.daw.(daw.MarkerClient)
+	_, hasTrPos := t.daw.(daw.TransportPositionClient)
+	if hasMarker || hasTrPos {
+		definitions = append(definitions, markerTransportDefinitions(hasMarker, hasTrPos)...)
+	}
+	if _, ok := t.daw.(daw.MixerExtraClient); ok {
+		definitions = append(definitions, mixerExtraDefinitions(map[string]any{"type": "integer", "minimum": 1})...)
+	}
+	if _, ok := t.daw.(daw.PluginControlClient); ok {
+		definitions = append(definitions, pluginControlDefinitions(map[string]any{"type": "integer", "minimum": 1})...)
+	}
+	if _, ok := t.daw.(daw.WindowClient); ok {
+		definitions = append(definitions, windowDefinitions()...)
+	}
+	return definitions
+}
+
+func normalizeHexColorArg(raw *string) (string, *Result) {
+	if raw == nil {
+		res := invalidArguments("color (#RRGGBB) is required.")
+		return "", &res
+	}
+	bgr, err := daw.ParseHexColor(*raw)
+	if err != nil {
+		res := invalidArguments(err.Error())
+		return "", &res
+	}
+	return daw.FormatHexColor(bgr), nil
 }
 
 func mixerDefinitions(trackProp map[string]any) []Tool {

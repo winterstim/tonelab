@@ -1,0 +1,86 @@
+{
+  "name": "studio_full",
+  "description": "Full FL Studio session covering mixer extras, EQ, channel rack, step sequencer, patterns, playlist tracks, markers, and extended transport state.",
+  "pan_scale": "fl_native",
+  "position": 0.0,
+  "loop_mode": "song",
+  "tempo_bpm": 120.0,
+  "recording": false,
+  "metronome": false,
+  "precount": false,
+  "markers": ["Intro", "Verse", "Chorus"],
+  "tracks": [
+    {
+      "number": 1,
+      "name": "Master",
+      "volume": 0.8,
+      "pan": 0,
+      "color": "#6E7880",
+      "eq": [
+        {"gain": 0.5, "frequency": 0.25, "bandwidth": 0.5},
+        {"gain": 0.5, "frequency": 0.5, "bandwidth": 0.5},
+        {"gain": 0.5, "frequency": 0.75, "bandwidth": 0.5}
+      ],
+      "plugins": []
+    },
+    {
+      "number": 2,
+      "name": "Drums",
+      "volume": 0.8,
+      "pan": 0,
+      "color": "#4A90D9",
+      "eq": [
+        {"gain": 0.5, "frequency": 0.25, "bandwidth": 0.5},
+        {"gain": 0.5, "frequency": 0.5, "bandwidth": 0.5},
+        {"gain": 0.5, "frequency": 0.75, "bandwidth": 0.5}
+      ],
+      "plugins": []
+    },
+    {
+      "number": 3,
+      "name": "Bass",
+      "volume": 0.8,
+      "pan": 0,
+      "color": "#D98A4A",
+      "eq": [
+        {"gain": 0.5, "frequency": 0.25, "bandwidth": 0.5},
+        {"gain": 0.5, "frequency": 0.5, "bandwidth": 0.5},
+        {"gain": 0.5, "frequency": 0.75, "bandwidth": 0.5}
+      ],
+      "plugins": []
+    },
+    {
+      "number": 4,
+      "name": "Vocals",
+      "volume": 0.8,
+      "pan": 0,
+      "color": "#D94A4A",
+      "eq": [
+        {"gain": 0.5, "frequency": 0.25, "bandwidth": 0.5},
+        {"gain": 0.5, "frequency": 0.5, "bandwidth": 0.5},
+        {"gain": 0.5, "frequency": 0.75, "bandwidth": 0.5}
+      ],
+      "plugins": [
+        {
+          "name": "Reverb",
+          "params": {"Mix": 0.35, "Decay": 0.5}
+        }
+      ]
+    }
+  ],
+  "channels": [
+    {"name": "Kick", "type": 0, "type_name": "sampler", "target_track": 2, "color": "#4A90D9", "volume": 0.8, "pan": 0, "pitch": 0},
+    {"name": "Snare", "type": 0, "type_name": "sampler", "target_track": 2, "color": "#5CA0E6", "volume": 0.8, "pan": 0, "pitch": 0},
+    {"name": "Bass Synth", "type": 2, "type_name": "generator", "target_track": 3, "color": "#D98A4A", "volume": 0.8, "pan": 0, "pitch": 0}
+  ],
+  "patterns": [
+    {"name": "Pattern 1", "length_beats": 16, "color": "#5C7CFA", "selected": true},
+    {"name": "Hook", "length_beats": 32, "color": "#FA5C5C"},
+    {"name": "Bridge", "length_beats": 16, "color": "#44AA88"}
+  ],
+  "playlist_tracks": [
+    {"name": "Drums", "color": "#4A90D9"},
+    {"name": "Bassline", "color": "#D98A4A"},
+    {"name": "Synth", "color": "#6E7880"}
+  ]
+}

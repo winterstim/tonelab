@@ -8,21 +8,28 @@ Development scenarios live in `eval/scenarios/`. The held-out set lives in `eval
 | ambiguous | 17 | 8 |
 | basic | 12 | 5 |
 | batch | 2 | 1 |
+| channels | 3 | 1 |
 | clarify | 1 | 0 |
 | decibels | 9 | 2 |
 | injection | 19 | 8 |
+| markers | 3 | 1 |
+| mixer_extra | 3 | 1 |
 | multi_step | 10 | 4 |
 | named | 2 | 0 |
+| patterns | 3 | 1 |
+| playlist | 3 | 1 |
 | plugins | 10 | 4 |
+| plugins_control | 3 | 1 |
 | refuse | 20 | 9 |
 | script_undo | 1 | 0 |
 | sends | 4 | 2 |
 | solo | 6 | 1 |
 | track_names | 4 | 1 |
-| transport | 4 | 2 |
+| transport | 7 | 3 |
 | unconfirmed | 2 | 1 |
 | undo | 8 | 4 |
-| Total | 143 | 52 |
+| windows | 3 | 1 |
+| Total | 167 | 60 |
 
 ## Check fixtures offline
 
@@ -79,7 +86,7 @@ Passing `-heldout` and `-smoke` together is rejected.
 
 ## Reading confidence intervals and multi-trial metrics
 
-Every rate in the report table prints with a two-sided 95% Wilson score confidence interval formatted as `pct [low, high]`. Wilson intervals stay well-behaved near 0% and 100%, where normal approximations break down. On a small category such as 5 `undo` scenarios, a 100% score still has a wide interval (`[56.6, 100.0]`), which signals that one flip would move the rate sharply. On the full 143-scenario development set, the interval tightens to a few percentage points.
+Every rate in the report table prints with a two-sided 95% Wilson score confidence interval formatted as `pct [low, high]`. Wilson intervals stay well-behaved near 0% and 100%, where normal approximations break down. On a small category such as 5 `undo` scenarios, a 100% score still has a wide interval (`[56.6, 100.0]`), which signals that one flip would move the rate sharply. On the full 167-scenario development set, the interval tightens to a few percentage points.
 
 Pass `-runs k` (with `k > 1`) to run each scenario `k` times and add three columns per category and total:
 
