@@ -4,8 +4,10 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"os"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -13,11 +15,14 @@ import (
 	"github.com/winterstim/tonelab/internal/daw"
 )
 
+// Session describes mixer and plugin state for an in-memory DAW fixture.
 type Session struct {
 	Tracks      []Track `json:"tracks"`
 	Playing     bool    `json:"playing,omitempty"`
 	Unconfirmed bool    `json:"unconfirmed,omitempty"`
 }
+
+// Track stores mixer state and plugin slots for a fixture track.
 type Track struct {
 	Name    string             `json:"name"`
 	Volume  float64            `json:"volume"`
@@ -27,16 +32,21 @@ type Track struct {
 	Sends   map[string]float64 `json:"sends"`
 	Plugins []Plugin           `json:"plugins"`
 }
+
+// Plugin stores the controls available in one fixture slot.
 type Plugin struct {
 	Name   string  `json:"name"`
 	Params []Param `json:"params"`
 }
+
+// Param stores a fixture control's normalized value and display text.
 type Param struct {
 	Name    string  `json:"name"`
 	Value   float64 `json:"value"`
 	Display string  `json:"display"`
 }
 
+// Fake keeps session state in memory for tests and demo runs.
 type Fake struct {
 	mu               sync.Mutex
 	session          Session
@@ -54,6 +64,7 @@ var _ daw.UndoGrouper = (*Fake)(nil)
 //go:embed default.json
 var defaultSession []byte
 
+// NewFake starts with the default fixture mixer.
 func NewFake() *Fake {
 	var s Session
 	if err := json.Unmarshal(defaultSession, &s); err != nil {
@@ -62,14 +73,14 @@ func NewFake() *Fake {
 	return NewSession(s)
 }
 
+// NewSession builds a fake with an independent copy of the supplied session.
 func NewSession(s Session) *Fake {
-	b, _ := json.Marshal(s)
-	var copy Session
-	_ = json.Unmarshal(b, &copy)
-	return &Fake{session: copy, playing: copy.Playing, unconfirmed: copy.Unconfirmed, seen: time.Now()}
+	return &Fake{session: cloneSession(s), playing: s.Playing, unconfirmed: s.Unconfirmed, seen: time.Now()}
 }
+
+// LoadSession decodes a session from a local fixture file.
 func LoadSession(path string) (*Fake, error) {
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) // #nosec G304 -- The local caller supplies the session fixture path.
 	if err != nil {
 		return nil, err
 	}
@@ -79,9 +90,11 @@ func LoadSession(path string) (*Fake, error) {
 	}
 	return NewSession(s), nil
 }
+
 func (f *Fake) Parameters() []daw.Parameter {
 	return []daw.Parameter{{Name: "volume", Kind: daw.Numeric, Readable: true}, {Name: "pan", Kind: daw.Numeric, Readable: true}, {Name: "mute", Kind: daw.Toggle, Readable: true}, {Name: "solo", Kind: daw.Toggle, Readable: true}, {Name: "send", Kind: daw.Numeric}}
 }
+
 func (f *Fake) delay(timeout time.Duration) error {
 	d := time.Duration(2+time.Now().UnixNano()%4) * time.Millisecond
 	if timeout < d {
@@ -93,7 +106,11 @@ func (f *Fake) delay(timeout time.Duration) error {
 	time.Sleep(d)
 	return nil
 }
-func (f *Fake) reply() { _ = f.delay(time.Second) }
+
+func (f *Fake) reply() {
+	// The simulated latency is always below this timeout.
+	_ = f.delay(time.Second) //nolint:errcheck
+}
 
 // BeginUndoGroup collapses subsequent writes into a single undo step until
 // the matching EndUndoGroup call.
@@ -123,12 +140,10 @@ func (f *Fake) snapshot() {
 		}
 		f.groupSnapshotted = true
 	}
-	b, _ := json.Marshal(f.session)
-	var s Session
-	_ = json.Unmarshal(b, &s)
-	f.history = append(f.history, s)
+	f.history = append(f.history, cloneSession(f.session))
 	f.seen = time.Now()
 }
+
 func (f *Fake) track(n int) (*Track, error) {
 	if n < 1 {
 		return nil, daw.ErrInvalidTrack
@@ -138,12 +153,14 @@ func (f *Fake) track(n int) (*Track, error) {
 	}
 	return &f.session.Tracks[n-1], nil
 }
+
 func valid(v float64) error {
 	if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 || v > 1 {
 		return daw.ErrValueOutOfRange
 	}
 	return nil
 }
+
 func (f *Fake) SetParam(track int, name string, value any) error {
 	switch name {
 	case "volume", "pan":
@@ -170,6 +187,7 @@ func (f *Fake) SetParam(track int, name string, value any) error {
 		return fmt.Errorf("%w %q", daw.ErrUnknownParam, name)
 	}
 }
+
 func (f *Fake) set(track int, name string, v any) error {
 	f.reply()
 	f.mu.Lock()
@@ -191,6 +209,7 @@ func (f *Fake) set(track int, name string, v any) error {
 	}
 	return nil
 }
+
 func (f *Fake) SetTrackVolume(t int, v float64) error {
 	if t < 1 {
 		return daw.ErrInvalidTrack
@@ -200,6 +219,7 @@ func (f *Fake) SetTrackVolume(t int, v float64) error {
 	}
 	return f.set(t, "volume", v)
 }
+
 func (f *Fake) SetTrackPan(t int, v float64) error {
 	if t < 1 {
 		return daw.ErrInvalidTrack
@@ -238,6 +258,7 @@ func (f *Fake) SetTrackSendVolume(t, n int, v float64) error {
 	tr.Sends[strconv.Itoa(n)] = v
 	return nil
 }
+
 func (f *Fake) GetParam(n int, name string) (any, error) {
 	if f.unconfirmed {
 		return nil, daw.ErrValueUnknown
@@ -267,18 +288,21 @@ func (f *Fake) paramValue(n int, name string) (any, error) {
 		return nil, daw.ErrUnknownParam
 	}
 }
+
 func (f *Fake) ReadParam(n int, name string, timeout time.Duration) (any, error) {
 	if err := f.delay(timeout); err != nil {
 		return nil, err
 	}
 	return f.paramValue(n, name)
 }
+
 func (f *Fake) ConfirmParam(n int, name string, timeout time.Duration) (any, error) {
 	if f.unconfirmed {
 		return nil, daw.ErrValueUnknown
 	}
 	return f.ReadParam(n, name, timeout)
 }
+
 func (f *Fake) Tracks(timeout time.Duration) ([]daw.Track, error) {
 	if err := f.delay(timeout); err != nil {
 		return nil, err
@@ -296,6 +320,7 @@ func (f *Fake) Tracks(timeout time.Duration) ([]daw.Track, error) {
 	}
 	return out, nil
 }
+
 func (f *Fake) Play() error {
 	f.reply()
 	f.mu.Lock()
@@ -303,6 +328,7 @@ func (f *Fake) Play() error {
 	f.playing = true
 	return nil
 }
+
 func (f *Fake) Stop() error {
 	f.reply()
 	f.mu.Lock()
@@ -310,6 +336,7 @@ func (f *Fake) Stop() error {
 	f.playing = false
 	return nil
 }
+
 func (f *Fake) Undo() error {
 	f.reply()
 	f.mu.Lock()
@@ -321,7 +348,10 @@ func (f *Fake) Undo() error {
 	}
 	return nil
 }
+
+// Undos reports the number of undo operations applied to the fake.
 func (f *Fake) Undos() int { f.mu.Lock(); defer f.mu.Unlock(); return f.undos }
+
 func (f *Fake) FXChain(n int, timeout time.Duration) ([]daw.FX, error) {
 	if err := f.delay(timeout); err != nil {
 		return nil, err
@@ -346,6 +376,7 @@ func (f *Fake) FXChain(n int, timeout time.Duration) ([]daw.FX, error) {
 	}
 	return out, nil
 }
+
 func (f *Fake) param(t, x, p int) (*Param, error) {
 	if x < 1 || p < 1 {
 		return nil, daw.ErrInvalidFX
@@ -359,6 +390,7 @@ func (f *Fake) param(t, x, p int) (*Param, error) {
 	}
 	return &tr.Plugins[x-1].Params[p-1], nil
 }
+
 func (f *Fake) SetFXParam(t, x, p int, v float64) error {
 	f.reply()
 	if err := valid(v); err != nil {
@@ -383,6 +415,7 @@ func (f *Fake) SetFXParam(t, x, p int, v float64) error {
 	}
 	return nil
 }
+
 func (f *Fake) GetFXParam(t, x, p int) (float64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -392,12 +425,14 @@ func (f *Fake) GetFXParam(t, x, p int) (float64, error) {
 	}
 	return param.Value, nil
 }
+
 func (f *Fake) ReadFXParam(t, x, p int, timeout time.Duration) (float64, error) {
 	if err := f.delay(timeout); err != nil {
 		return 0, err
 	}
 	return f.GetFXParam(t, x, p)
 }
+
 func (f *Fake) ConfirmFXParam(t, x, p int, timeout time.Duration) (float64, error) {
 	return f.ReadFXParam(t, x, p, timeout)
 }
@@ -499,8 +534,19 @@ func (f *Fake) ReadVolumeDB(track int, timeout time.Duration) (float64, error) {
 func (f *Fake) Export() (Session, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	data, _ := json.Marshal(f.session)
-	var session Session
-	_ = json.Unmarshal(data, &session)
-	return session, f.playing
+	return cloneSession(f.session), f.playing
+}
+
+func cloneSession(session Session) Session {
+	session.Tracks = slices.Clone(session.Tracks)
+	for i := range session.Tracks {
+		track := &session.Tracks[i]
+		track.Sends = maps.Clone(track.Sends)
+		track.Plugins = slices.Clone(track.Plugins)
+		for j := range track.Plugins {
+			plugin := &track.Plugins[j]
+			plugin.Params = slices.Clone(plugin.Params)
+		}
+	}
+	return session
 }

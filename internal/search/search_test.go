@@ -1,7 +1,6 @@
 package search_test
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -27,7 +26,9 @@ func TestProvidersAnswerAlike(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				got = r
 				w.Header().Set("Content-Type", "application/json")
-				w.Write([]byte(tc.body))
+				if _, err := w.Write([]byte(tc.body)); err != nil {
+					t.Error(err)
+				}
 			}))
 			defer server.Close()
 
@@ -35,7 +36,7 @@ func TestProvidersAnswerAlike(t *testing.T) {
 			if err != nil {
 				t.Fatalf("New: %v", err)
 			}
-			hits, err := provider.Search(context.Background(), "amp gain", 5)
+			hits, err := provider.Search(t.Context(), "amp gain", 5)
 			if err != nil {
 				t.Fatalf("Search: %v", err)
 			}
@@ -69,8 +70,11 @@ func TestFailuresAreNamed(t *testing.T) {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(tc.status)
 		}))
-		provider, _ := search.New(search.Config{Provider: "brave", APIKey: "k", BaseURL: server.URL})
-		_, err := provider.Search(context.Background(), "x", 3)
+		provider, fixtureErr := search.New(search.Config{Provider: "brave", APIKey: "k", BaseURL: server.URL})
+		if fixtureErr != nil {
+			t.Fatal(fixtureErr)
+		}
+		_, err := provider.Search(t.Context(), "x", 3)
 		if !errors.Is(err, tc.want) {
 			t.Errorf("status %d: expected %v, got %v", tc.status, tc.want, err)
 		}
@@ -97,11 +101,16 @@ func TestNoProviderMeansNoSearch(t *testing.T) {
 
 func TestLimitIsHonoured(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{"results":[{"title":"a","url":"u"},{"title":"b","url":"u"},{"title":"c","url":"u"}]}`))
+		if _, err := w.Write([]byte(`{"results":[{"title":"a","url":"u"},{"title":"b","url":"u"},{"title":"c","url":"u"}]}`)); err != nil {
+			t.Error(err)
+		}
 	}))
 	defer server.Close()
-	provider, _ := search.New(search.Config{Provider: "searxng", BaseURL: server.URL})
-	hits, err := provider.Search(context.Background(), "x", 2)
+	provider, fixtureErr := search.New(search.Config{Provider: "searxng", BaseURL: server.URL})
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
+	hits, err := provider.Search(t.Context(), "x", 2)
 	if err != nil || len(hits) != 2 {
 		t.Fatalf("expected two hits, got %v, %v", hits, err)
 	}

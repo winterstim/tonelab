@@ -1,7 +1,6 @@
 package agent_test
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -321,7 +320,10 @@ func TestSchemaAndValidationAgreeOnRequiredFields(t *testing.T) {
 		for _, field := range schema.Required {
 			args := map[string]any{"track_id": 1, "param_name": "volume", "value": 0.5}
 			delete(args, field)
-			encoded, _ := json.Marshal(args)
+			encoded, fixtureErr := json.Marshal(args)
+			if fixtureErr != nil {
+				t.Fatal(fixtureErr)
+			}
 
 			if result := tools.Call(def.Name, encoded); result.Error == nil {
 				t.Errorf("%s: schema requires %q but the call succeeded without it", def.Name, field)
@@ -823,7 +825,7 @@ func TestEffectMatchesWhatPreviewDisarms(t *testing.T) {
 		if !ok {
 			t.Fatalf("no arguments for %s: add them here, with its Effect", definition.Name)
 		}
-		_, planned := invokePreview(tools, definition, args).Value.(agent.Planned)
+		_, planned := invokePreview(t, tools, definition, args).Value.(agent.Planned)
 		if planned != (definition.Effect != agent.Reads) {
 			t.Errorf("%s: Effect %d, but preview planned it: %v", definition.Name, definition.Effect, planned)
 		}
@@ -836,9 +838,10 @@ func TestEffectMatchesWhatPreviewDisarms(t *testing.T) {
 	}
 }
 
-func invokePreview(tools *agent.Tools, definition agent.Tool, args string) agent.Result {
+func invokePreview(t *testing.T, tools *agent.Tools, definition agent.Tool, args string) agent.Result {
+	t.Helper()
 	if definition.Web {
 		return tools.Call(definition.Name, json.RawMessage(args))
 	}
-	return tools.CallMCP(context.Background(), definition.Name, json.RawMessage(args))
+	return tools.CallMCP(t.Context(), definition.Name, json.RawMessage(args))
 }

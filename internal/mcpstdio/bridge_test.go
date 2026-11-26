@@ -1,7 +1,6 @@
 package mcpstdio
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -32,15 +31,17 @@ func holdFake(t *testing.T, dir string) (*dawtest.Fake, func()) {
 }
 
 func newBridge(dir string) *bridge {
-	return &bridge{configPath: filepath.Join(dir, "config.json"), dir: dir,
-		client: mcp.NewClient(&mcp.Implementation{Name: "tonelab-bridge", Version: version.Version}, nil)}
+	return &bridge{
+		configPath: filepath.Join(dir, "config.json"), dir: dir,
+		client: mcp.NewClient(&mcp.Implementation{Name: "tonelab-bridge", Version: version.Version}, nil),
+	}
 }
 
 // host connects a client to what the bridge offers, as Claude would over
 // stdio, with memory in its place.
 func host(t *testing.T, b *bridge) *mcp.ClientSession {
 	t.Helper()
-	ctx := context.Background()
+	ctx := t.Context()
 	session, err := b.backend(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -57,13 +58,18 @@ func host(t *testing.T, b *bridge) *mcp.ClientSession {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { client.Close(); b.close() })
+	t.Cleanup(func() {
+		if err := client.Close(); err != nil {
+			t.Error(err)
+		}
+		b.close()
+	})
 	return client
 }
 
 func call(t *testing.T, client *mcp.ClientSession, name string, args map[string]any) *mcp.CallToolResult {
 	t.Helper()
-	result, err := client.CallTool(context.Background(), &mcp.CallToolParams{Name: name, Arguments: args})
+	result, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: name, Arguments: args})
 	if err != nil {
 		t.Fatalf("%s: %v", name, err)
 	}
@@ -87,7 +93,9 @@ func TestTheHostIsServedThroughTheWindow(t *testing.T) {
 	if result.IsError {
 		t.Fatalf("set_param: %s", text(result))
 	}
-	if got, _ := fake.GetParam(1, "volume"); got != 0.5 {
+	if got, fixtureErr := fake.GetParam(1, "volume"); fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	} else if got != 0.5 {
 		t.Fatalf("the window's DAW holds %v", got)
 	}
 }
@@ -107,7 +115,9 @@ func TestAChangedHolderIsFoundAgain(t *testing.T) {
 	if result.IsError {
 		t.Fatalf("after the holder changed: %s", text(result))
 	}
-	if got, _ := second.GetParam(2, "mute"); got != true {
+	if got, fixtureErr := second.GetParam(2, "mute"); fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	} else if got != true {
 		t.Fatalf("the new holder's DAW holds %v", got)
 	}
 }
@@ -165,7 +175,8 @@ func TestTheBridgeLetsTheDAWGoToTheWindow(t *testing.T) {
 		t.Fatalf("a host's server must offer the DAW and let it go: %+v %v", holder, err)
 	}
 
-	if err := mcplocal.Release(context.Background(), dir); err != nil {
+	if err := mcplocal.Release(t.Context(), dir); err != nil {
+		t.Fatal(err)
 	}
 
 	window, stop := holdFake(t, dir)
@@ -175,7 +186,9 @@ func TestTheBridgeLetsTheDAWGoToTheWindow(t *testing.T) {
 	if result.IsError {
 		t.Fatalf("after letting go: %s", text(result))
 	}
-	if got, _ := window.GetParam(1, "volume"); got != 0.75 {
+	if got, fixtureErr := window.GetParam(1, "volume"); fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	} else if got != 0.75 {
 		t.Fatalf("the call must reach the window, which holds %v", got)
 	}
 	if time.Since(started) > releaseGrace {

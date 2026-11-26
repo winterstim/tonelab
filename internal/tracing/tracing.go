@@ -17,11 +17,12 @@ import (
 func Start(ctx context.Context, output io.Writer) (func(context.Context) error, error) {
 	var exporter sdktrace.SpanExporter
 	var err error
-	if os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT") != "" {
+	switch {
+	case os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT") != "":
 		exporter, err = otlptracehttp.New(ctx)
-	} else if os.Getenv("TONELAB_TRACE") == "stdout" {
+	case os.Getenv("TONELAB_TRACE") == "stdout":
 		exporter, err = stdouttrace.New(stdouttrace.WithWriter(output))
-	} else {
+	default:
 		return func(context.Context) error { return nil }, nil
 	}
 	if err != nil {

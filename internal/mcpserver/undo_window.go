@@ -19,6 +19,7 @@ type UndoWindow struct {
 	last    time.Time
 }
 
+// Call dispatches the tool within the current per-session undo window.
 func (w *UndoWindow) Call(ctx context.Context, now time.Time, scriptID, name string, args json.RawMessage, invoke func(context.Context, string, json.RawMessage) agent.Result) (result agent.Result) {
 	ctx = w.Journal.Context(ctx)
 	if scriptID != "" {

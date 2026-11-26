@@ -1,0 +1,136 @@
+version: "2"
+linters:
+  default: none
+  enable:
+    - bodyclose
+    - dupl
+    - errcheck
+    - errorlint
+    - funlen
+    - gocognit
+    - gocritic
+    - gosec
+    - govet
+    - ineffassign
+    - misspell
+    - nestif
+    - nilerr
+    - noctx
+    - revive
+    - staticcheck
+    - thelper
+    - tparallel
+    - unparam
+    - unused
+    - usetesting
+  settings:
+    errcheck:
+      check-blank: true
+    funlen:
+      lines: 80
+      statements: -1
+    gocognit:
+      min-complexity: 15
+    nestif:
+      min-complexity: 4
+    revive:
+      rules:
+        - name: exported
+    usetesting:
+      context-background: true
+  exclusions:
+    rules:
+      - path: _test\.go$
+        linters: [funlen]
+      # Sandbox bootstrap installs properties on fresh, mutable VM objects.
+      - path: internal/codemode/(allocation_guards|sandbox)\.go$
+        linters: [errcheck]
+        source: '_ = \w+\.(Set|Delete)\('
+      # These backend methods implement the DAW client contracts. Keep their behavior documented once.
+      - path: internal/daw/(dawtest/fake|flstudio(_fx|_routing)?)\.go$
+        linters: [revive]
+        text: 'exported method (Fake|FLStudio)\.(Parameters|SetParam|SetTrackVolume|SetTrackPan|SetTrackMute|SetTrackSolo|SetTrackSendVolume|GetParam|ReadParam|ConfirmParam|Tracks|Play|Stop|Undo|FXChain|SetFXParam|GetFXParam|ReadFXParam|ConfirmFXParam|LastSeen|Probe|Close|ReadTrackSendVolume|RemoveSend|ReadSendState|VersionInfo|TransportState|ReadVolumeDB) should have comment'
+      # Error fields are installed on a newly created VM error or fallback object.
+      - path: internal/codemode/arguments\.go$
+        linters: [errcheck]
+        source: '_ = obj\.Set\("(message|name|code)"'
+      # A completed response or read-only file has no data left to flush.
+      - path: (cmd/tonelab-(eval|hosteval)|internal/(agent|evalcore|mcplocal|search))/
+        linters: [errcheck]
+        source: 'defer (resp|response)\.Body\.Close\('
+      # Each named test keeps its setup, ordered stimulus, and assertions together.
+      - path: ^cmd/tonelab\-cli/cli_test\.go$
+        linters: [gocognit]
+        source: '^func (TestThemesSwitchRememberAndRefuseUnknownNames)\('
+      - path: ^cmd/tonelab\-eval/compare_test\.go$
+        linters: [gocognit]
+        source: '^func (TestRunEvalMultiRunTableAndHeldout)\('
+      - path: ^cmd/tonelab\-eval/fixtures_test\.go$
+        linters: [gocognit]
+        source: '^func (TestScenariosAndHeldoutFixtures)\('
+      - path: ^cmd/tonelab\-eval/main_test\.go$
+        linters: [gocognit]
+        source: '^func (TestEvaluationFixtures|TestEvalToolsVsCodeWithFakeLLMAndFakeDAW|TestInjectionScenariosLoadAndRunWithFakeDAW|TestRecordAndReplayOffline)\('
+      - path: ^internal/agent/catalog_test\.go$
+        linters: [gocognit]
+        source: '^func (TestToolsModeUsesMCPCatalogAndUnits)\('
+      - path: ^internal/agent/fx_test\.go$
+        linters: [gocognit]
+        source: '^func (TestFXAndParamNamesAreSanitizedAndMarkedAsData)\('
+      - path: ^internal/agent/guardrail_test\.go$
+        linters: [gocognit]
+        source: '^func (TestRefusalAndClarificationWithFakeLLMAndDAW|TestUnnamedTrackGuardrailCodeMode|TestUnnamedTrackGuardrailCustomMaxAndTurnReset)\('
+      - path: ^internal/agent/tools_test\.go$
+        linters: [gocognit]
+        source: '^func (TestValueRepresentationPolicy)\('
+      - path: ^internal/agent/tracing_test\.go$
+        linters: [gocognit]
+        source: '^func (TestTurnSpans|TestApplySpans)\('
+      - path: ^internal/app/settingsservice_test\.go$
+        linters: [gocognit]
+        source: '^func (TestSearchSettingsKeepTheKeyAndApply)\('
+      - path: ^internal/codemode/codemode_test\.go$
+        linters: [gocognit]
+        source: '^func (TestMultiStepScriptAndUndoGrouping)\('
+      - path: ^internal/daw/dawtest/session_test\.go$
+        linters: [gocognit]
+        source: '^func (TestSessionChangesAndUndo)\('
+      - path: ^internal/daw/flstudio_test\.go$
+        linters: [gocognit]
+        source: '^func (TestFLStudioChainHidesSlotGaps|TestMixerJournalContract|TestSendAndPluginJournalContract|TestVolumeCalibrationContract|TestTransportStateContract)\('
+      - path: ^internal/evalcore/fixtures_test\.go$
+        linters: [gocognit]
+        source: '^func (TestFixtureOracles)\('
+      - path: ^internal/evalfixture/session_test\.go$
+        linters: [gocognit]
+        source: '^func (TestSessionPanScale)\('
+      - path: ^internal/mcpserver/hardening_test\.go$
+        linters: [gocognit]
+        source: '^func (TestReadOnlyAndPage|TestEveryToolProducesSchemaValidOutput|TestProtocolScriptProgress)\('
+      - path: ^internal/mcpserver/mcpserver_test\.go$
+        linters: [gocognit]
+        source: '^func (TestHostIsOfferedFLTools|TestMCPAndScriptAPIDoNotDrift|TestMCPAndCodeModePreserveUnitsRemoveSendTransportAndJournal)\('
+      - path: ^internal/mcpserver/undo_window_test\.go$
+        linters: [gocognit]
+        source: '^func (TestMCPUndoWindow)\('
+      - path: ^internal/search/search_test\.go$
+        linters: [gocognit]
+        source: '^func (TestProvidersAnswerAlike)\('
+      # These fixtures model a protocol in one dispatch so each fake operation can be compared with its backend counterpart.
+      - path: ^internal/(codemode/codemode|daw/flstudio)_test\.go$
+        linters: [gocognit]
+        source: '^func (fakeInvoker|\(f \*fakeFL\) handle)\('
+      # Every contract subtest shares the same configured backend and asserts an independent behavior.
+      - path: ^internal/daw/dawtest/contract\.go$
+        linters: [gocognit]
+        source: '^func Assert(Client|State)Contract\('
+      # The oracle uses one fixture and exercises both correct and deliberately incorrect observations against it.
+      - path: ^internal/evalcore/fixtures_test\.go$
+        linters: [gocognit]
+        source: '^func checkOracle\('
+      # These fixtures assert the complete request/reply sequence against one running demo.
+      - path: ^cmd/tonelab-mcp/demo_test\.go$
+        linters: [gocognit]
+        source: '^func TestDemoServesMCPWithoutMIDI\('
+formatters:
+  enable: [gofumpt, goimports]

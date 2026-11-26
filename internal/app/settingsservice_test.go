@@ -39,7 +39,10 @@ func TestTheKeyIsNeverSentToTheScreen(t *testing.T) {
 		t.Fatalf("unexpected Go error: %v", err)
 	}
 
-	encoded, _ := json.Marshal(settings)
+	encoded, fixtureErr := json.Marshal(settings)
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	if strings.Contains(string(encoded), "secret-key") {
 		t.Fatalf("the key reached the screen: %s", encoded)
 	}
@@ -53,7 +56,10 @@ func TestTheKeyIsNeverSentToTheScreen(t *testing.T) {
 func TestSavingWithoutAKeyKeepsTheOne(t *testing.T) {
 	service, path := settingsService(t)
 
-	current, _ := service.Get()
+	current, fixtureErr := service.Get()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	current.Model = "another-model"
 	if _, err := service.Save(current, "", ""); err != nil {
 		t.Fatalf("unexpected Go error: %v", err)
@@ -74,12 +80,18 @@ func TestSavingWithoutAKeyKeepsTheOne(t *testing.T) {
 func TestSavingAKeyReplacesIt(t *testing.T) {
 	service, path := settingsService(t)
 
-	current, _ := service.Get()
+	current, fixtureErr := service.Get()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	if _, err := service.Save(current, "  new-key  ", ""); err != nil {
 		t.Fatalf("unexpected Go error: %v", err)
 	}
 
-	saved, _ := config.Load(path)
+	saved, fixtureErr := config.Load(path)
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	if saved.LLM.APIKey != "new-key" {
 		t.Fatalf("expected the key to be replaced and trimmed, got %q", saved.LLM.APIKey)
 	}
@@ -90,17 +102,21 @@ func TestSavingAKeyReplacesIt(t *testing.T) {
 func TestInvalidSettingsAreRefused(t *testing.T) {
 	service, path := settingsService(t)
 
-	current, _ := service.Get()
+	current, fixtureErr := service.Get()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	current.BaseURL = ""
 	result, err := service.Save(current, "", "")
-
 	if err != nil {
 		t.Fatalf("unexpected Go error: %v", err)
 	}
 	if result.Error == nil || result.Error.Code != "settings_invalid" {
 		t.Fatalf("expected settings_invalid, got %+v", result)
 	}
-	if saved, _ := config.Load(path); saved.LLM.BaseURL == "" {
+	if saved, fixtureErr := config.Load(path); fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	} else if saved.LLM.BaseURL == "" {
 		t.Error("the refused settings were written anyway")
 	}
 }
@@ -119,7 +135,6 @@ func TestSettingsCanBeSavedOverABrokenFile(t *testing.T) {
 		BaseURL: "http://localhost:11434/v1", Model: "m",
 		DAWBackend: "flstudio",
 	}, "key", "")
-
 	if err != nil {
 		t.Fatalf("unexpected Go error: %v", err)
 	}
@@ -133,7 +148,10 @@ func TestSettingsCanBeSavedOverABrokenFile(t *testing.T) {
 func TestPreferencesSurviveAReload(t *testing.T) {
 	service, path := settingsService(t)
 
-	current, _ := service.Get()
+	current, fixtureErr := service.Get()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	current.PreviewByDefault = true
 	current.Theme = "light"
 	if _, err := service.Save(current, "", ""); err != nil {
@@ -142,7 +160,10 @@ func TestPreferencesSurviveAReload(t *testing.T) {
 
 	// A fresh service, as a restart would build.
 	reloaded := NewSettingsService(path, agent.NewOrchestrator(agent.Config{}, nil), agent.NewOrchestrator(agent.Config{}, nil), nil)
-	settings, _ := reloaded.Get()
+	settings, fixtureErr := reloaded.Get()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 
 	if !settings.PreviewByDefault {
 		t.Error("the preview preference was lost")
@@ -157,7 +178,10 @@ func TestPreferencesSurviveAReload(t *testing.T) {
 func TestAnUnsetThemeMeansSystem(t *testing.T) {
 	service, _ := settingsService(t)
 
-	current, _ := service.Get()
+	current, fixtureErr := service.Get()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	if current.Theme != "system" {
 		t.Fatalf("expected system, got %q", current.Theme)
 	}
@@ -166,7 +190,10 @@ func TestAnUnsetThemeMeansSystem(t *testing.T) {
 	if _, err := service.Save(current, "", ""); err != nil {
 		t.Fatalf("unexpected Go error: %v", err)
 	}
-	settings, _ := service.Get()
+	settings, fixtureErr := service.Get()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	if settings.Theme != "system" {
 		t.Fatalf("expected the unknown theme to fall back, got %q", settings.Theme)
 	}
@@ -179,12 +206,20 @@ func TestSearchSettingsKeepTheKeyAndApply(t *testing.T) {
 	var applied []search.Provider
 	service.applySearch = func(p search.Provider) { applied = append(applied, p) }
 
-	current, _ := service.Get()
+	current, fixtureErr := service.Get()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	current.SearchProvider = "brave"
-	if result, _ := service.Save(current, "", "brave-key"); !result.Saved {
+	if result, fixtureErr := service.Save(current, "", "brave-key"); fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	} else if !result.Saved {
 		t.Fatalf("expected the save to succeed, got %+v", result)
 	}
-	shown, _ := service.Get()
+	shown, fixtureErr := service.Get()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	if !shown.SearchKeySet || shown.SearchProvider != "brave" {
 		t.Fatalf("expected the provider and a set key, got %+v", shown)
 	}
@@ -193,17 +228,25 @@ func TestSearchSettingsKeepTheKeyAndApply(t *testing.T) {
 	}
 
 	// Saving again with a blank key keeps the old one.
-	if result, _ := service.Save(shown, "", ""); !result.Saved {
+	if result, fixtureErr := service.Save(shown, "", ""); fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	} else if !result.Saved {
 		t.Fatalf("expected the save to succeed, got %+v", result)
 	}
-	if again, _ := service.Get(); !again.SearchKeySet {
+	if again, fixtureErr := service.Get(); fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	} else if !again.SearchKeySet {
 		t.Fatal("a blank key on save must keep the existing one")
 	}
 
 	// Turning the provider off drops everything, and applies nil.
 	shown.SearchProvider = ""
-	service.Save(shown, "", "")
-	if off, _ := service.Get(); off.SearchKeySet || off.SearchProvider != "" {
+	if _, err := service.Save(shown, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if off, fixtureErr := service.Get(); fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	} else if off.SearchKeySet || off.SearchProvider != "" {
 		t.Fatalf("expected search off, got %+v", off)
 	}
 	if applied[len(applied)-1] != nil {
@@ -224,21 +267,35 @@ func TestSaveCanDropAKeyOnPurpose(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := NewSettingsService(path, agent.NewOrchestrator(agent.Config{}, nil), agent.NewOrchestrator(agent.Config{}, nil), nil)
-	current, _ := svc.Get()
+	current, fixtureErr := svc.Get()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	current.DropAPIKey, current.DropSearchKey = true, true
-	if r, _ := svc.Save(current, "", ""); r.Error != nil {
+	if r, fixtureErr := svc.Save(current, "", ""); fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	} else if r.Error != nil {
 		t.Fatal(r.Error.Message)
 	}
-	saved, _ := config.Load(path)
+	saved, fixtureErr := config.Load(path)
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	if saved.LLM.APIKey != "" || saved.Search.APIKey != "" {
 		t.Fatalf("keys still there: %q %q", saved.LLM.APIKey, saved.Search.APIKey)
 	}
-	if after, _ := svc.Get(); after.APIKeySet || after.SearchKeySet || after.SearchProvider != "" {
+	if after, fixtureErr := svc.Get(); fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	} else if after.APIKeySet || after.SearchKeySet || after.SearchProvider != "" {
 		t.Fatalf("the screen still believes a key is set, or search stayed on without one: %+v", after)
 	}
 	current.DropAPIKey = true
-	svc.Save(current, "fresh-key", "")
-	if saved, _ := config.Load(path); saved.LLM.APIKey != "fresh-key" {
+	if _, err := svc.Save(current, "fresh-key", ""); err != nil {
+		t.Fatal(err)
+	}
+	if saved, fixtureErr := config.Load(path); fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	} else if saved.LLM.APIKey != "fresh-key" {
 		t.Fatalf("a new key typed alongside wins, got %q", saved.LLM.APIKey)
 	}
 }

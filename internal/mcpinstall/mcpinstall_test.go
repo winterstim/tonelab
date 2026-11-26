@@ -42,7 +42,7 @@ func write(t *testing.T, path, body string) {
 
 func read(t *testing.T, path string) string {
 	t.Helper()
-	body, err := os.ReadFile(path)
+	body, err := os.ReadFile(path) // #nosec G304 -- The path is created by the test or points to a repository fixture.
 	if err != nil {
 		t.Fatal(err)
 	}

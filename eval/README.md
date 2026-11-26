@@ -110,3 +110,19 @@ The 26 Nov 2026 runs are in `evals/results/`. With muse-spark-1.1 the agent pass
 Codex as the MCP host passed 94.2% of 138 scenarios. A non-interactive `codex exec` run has no person to answer it, so on vague requests it tends to act, and the off-topic refusal scenarios are skipped for it. Its two misses on unconfirmed writes were grader bugs: the answer said "couldn't verify", and the check now accepts any form of "verify".
 
 Over MCP, undo groups writes that arrive less than 10 seconds apart, because a host sends one request as a burst of calls. The host runner sends turns back to back, so in `coverage-dev-24` "mute Kick" and "pan Kick" land in one group and the second undo has nothing left. The final state is still right. A person typing between requests leaves a longer gap.
+
+## Scenario tiers
+
+Each scenario has a `tier` field. Regression covers explicit requests and
+safety checks with a clear expected outcome. Capability covers questions
+that need clarification and approximate mixing choices with room for taste.
+
+| Suite | Regression | Capability |
+| --- | ---: | ---: |
+| Development, including smoke | 113 | 30 |
+| Held-out | 39 | 13 |
+
+The JSON report gives each tier its own metrics. CI runs `make eval-replay`
+and requires every recorded regression run to pass. Capability runs appear
+in the report without affecting the gate. Replay uses the checked-in
+cassette and covers the scenarios recorded in it.

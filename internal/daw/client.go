@@ -62,6 +62,7 @@ type FX struct {
 	Params []FXParam `json:"params"`
 }
 
+// FXParam identifies a named control within one plugin slot.
 type FXParam struct {
 	Number int    `json:"number"`
 	Name   string `json:"name"`
@@ -79,11 +80,13 @@ type SendState struct {
 	Value  float64 `json:"value"`
 }
 
+// VersionInfo describes the responding DAW and its version.
 type VersionInfo struct {
 	FLVersion    string `json:"fl_version,omitempty"`
 	ScriptingAPI int    `json:"scripting_api,omitempty"`
 }
 
+// TransportState reports playback and the normalized song position.
 type TransportState struct {
 	Playing  bool    `json:"playing"`
 	Position float64 `json:"position"`

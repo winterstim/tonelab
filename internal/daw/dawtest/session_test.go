@@ -12,7 +12,7 @@ import (
 
 func TestSessionChangesAndUndo(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "session.json")
-	if err := os.WriteFile(path, []byte(`{"tracks":[{"name":"Keys","volume":0.7,"pan":-1,"sends":{},"plugins":[{"name":"Delay","params":[{"name":"Mix","value":0.2,"display":"Off"}]}]},{"name":"Bus"}]}`), 0600); err != nil {
+	if err := os.WriteFile(path, []byte(`{"tracks":[{"name":"Keys","volume":0.7,"pan":-1,"sends":{},"plugins":[{"name":"Delay","params":[{"name":"Mix","value":0.2,"display":"Off"}]}]},{"name":"Bus"}]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	f, err := LoadSession(path)

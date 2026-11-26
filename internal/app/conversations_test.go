@@ -13,13 +13,20 @@ func TestStartingAConversationKeepsTheOldOne(t *testing.T) {
 	brain := &stubBrain{response: AgentResponse{Message: "Done."}}
 	service := NewAgentService(brain, nil, &stubLiveness{}, nil, "")
 
-	service.SendCommand("mute the vocals")
+	if _, err := service.SendCommand("mute the vocals"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := service.StartConversation(); err != nil {
 		t.Fatalf("unexpected Go error: %v", err)
 	}
-	service.SendCommand("pan the drums")
+	if _, err := service.SendCommand("pan the drums"); err != nil {
+		t.Fatal(err)
+	}
 
-	threads, _ := service.Conversations()
+	threads, fixtureErr := service.Conversations()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	if len(threads) != 2 {
 		t.Fatalf("expected both conversations, got %d", len(threads))
 	}
@@ -32,9 +39,14 @@ func TestStartingAConversationKeepsTheOldOne(t *testing.T) {
 func TestAConversationIsNamedAfterWhatWasAsked(t *testing.T) {
 	service := NewAgentService(&stubBrain{}, nil, &stubLiveness{}, nil, "")
 
-	service.SendCommand("turn the vocals down a little")
+	if _, err := service.SendCommand("turn the vocals down a little"); err != nil {
+		t.Fatal(err)
+	}
 
-	threads, _ := service.Conversations()
+	threads, fixtureErr := service.Conversations()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	if threads[0].Title != "turn the vocals down a little" {
 		t.Fatalf("unexpected title %q", threads[0].Title)
 	}
@@ -43,9 +55,14 @@ func TestAConversationIsNamedAfterWhatWasAsked(t *testing.T) {
 func TestALongFirstMessageIsShortenedForTheList(t *testing.T) {
 	service := NewAgentService(&stubBrain{}, nil, &stubLiveness{}, nil, "")
 
-	service.SendCommand(strings.Repeat("make the vocals brighter ", 10))
+	if _, err := service.SendCommand(strings.Repeat("make the vocals brighter ", 10)); err != nil {
+		t.Fatal(err)
+	}
 
-	threads, _ := service.Conversations()
+	threads, fixtureErr := service.Conversations()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	if len([]rune(threads[0].Title)) > 44 {
 		t.Fatalf("the title was not shortened: %q", threads[0].Title)
 	}
@@ -57,11 +74,20 @@ func TestReopeningAConversationBringsItBack(t *testing.T) {
 	brain := &stubBrain{response: AgentResponse{Message: "Muted."}}
 	service := NewAgentService(brain, nil, &stubLiveness{}, nil, "")
 
-	service.SendCommand("mute the vocals")
-	first, _ := service.CurrentConversation()
+	if _, err := service.SendCommand("mute the vocals"); err != nil {
+		t.Fatal(err)
+	}
+	first, fixtureErr := service.CurrentConversation()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 
-	service.StartConversation()
-	service.SendCommand("pan the drums")
+	if _, err := service.StartConversation(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.SendCommand("pan the drums"); err != nil {
+		t.Fatal(err)
+	}
 
 	reopened, err := service.OpenConversation(first.ID)
 	if err != nil {
@@ -81,17 +107,26 @@ func TestTheAgentsMemoryFollowsTheConversation(t *testing.T) {
 	brain := &stubBrain{response: AgentResponse{Message: "Track 2."}}
 	service := NewAgentService(brain, nil, &stubLiveness{}, nil, "")
 
-	service.SendCommand("which track is the vocals")
+	if _, err := service.SendCommand("which track is the vocals"); err != nil {
+		t.Fatal(err)
+	}
 	brain.Restore([]Exchange{{Question: "which track is the vocals", Answer: "Track 2."}})
-	first, _ := service.CurrentConversation()
+	first, fixtureErr := service.CurrentConversation()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 
-	service.StartConversation()
+	if _, err := service.StartConversation(); err != nil {
+		t.Fatal(err)
+	}
 	if remembered := brain.Recall(); len(remembered) != 0 {
 		t.Fatalf("a new conversation started with the old one's memory: %+v", remembered)
 	}
 
 	brain.Restore([]Exchange{{Question: "pan the drums", Answer: "Panned."}})
-	service.OpenConversation(first.ID)
+	if _, err := service.OpenConversation(first.ID); err != nil {
+		t.Fatal(err)
+	}
 
 	remembered := brain.Recall()
 	if len(remembered) != 1 || remembered[0].Question != "which track is the vocals" {
@@ -104,11 +139,18 @@ func TestConversationsAreBounded(t *testing.T) {
 	service := NewAgentService(&stubBrain{}, nil, &stubLiveness{}, nil, "")
 
 	for i := 0; i < conversationLimit+5; i++ {
-		service.StartConversation()
-		service.SendCommand("fill it")
+		if _, err := service.StartConversation(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.SendCommand("fill it"); err != nil {
+			t.Fatal(err)
+		}
 	}
 
-	threads, _ := service.Conversations()
+	threads, fixtureErr := service.Conversations()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	if len(threads) != conversationLimit {
 		t.Fatalf("expected %d conversations, got %d", conversationLimit, len(threads))
 	}
@@ -117,14 +159,22 @@ func TestConversationsAreBounded(t *testing.T) {
 // Asking for a thread that is gone must not silently switch to another one.
 func TestOpeningAMissingConversationChangesNothing(t *testing.T) {
 	service := NewAgentService(&stubBrain{}, nil, &stubLiveness{}, nil, "")
-	service.SendCommand("mute the vocals")
-	before, _ := service.CurrentConversation()
+	if _, err := service.SendCommand("mute the vocals"); err != nil {
+		t.Fatal(err)
+	}
+	before, fixtureErr := service.CurrentConversation()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 
 	if _, err := service.OpenConversation("nonsense"); err != nil {
 		t.Fatalf("unexpected Go error: %v", err)
 	}
 
-	after, _ := service.CurrentConversation()
+	after, fixtureErr := service.CurrentConversation()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	if after.ID != before.ID {
 		t.Fatal("a missing conversation switched away from the current one")
 	}
@@ -137,18 +187,30 @@ func TestConversationsSurviveARestart(t *testing.T) {
 	brain := &stubBrain{response: AgentResponse{Message: "Muted."}}
 	service := NewAgentService(brain, nil, &stubLiveness{}, nil, path)
 
-	service.SendCommand("mute the vocals")
-	service.StartConversation()
-	service.SendCommand("pan the drums")
+	if _, err := service.SendCommand("mute the vocals"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.StartConversation(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.SendCommand("pan the drums"); err != nil {
+		t.Fatal(err)
+	}
 
 	// A fresh service over the same file, as a relaunch would build.
 	reopened := NewAgentService(&stubBrain{}, nil, &stubLiveness{}, nil, path)
 
-	threads, _ := reopened.Conversations()
+	threads, fixtureErr := reopened.Conversations()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	if len(threads) != 2 {
 		t.Fatalf("expected both conversations to come back, got %d", len(threads))
 	}
-	current, _ := reopened.CurrentConversation()
+	current, fixtureErr := reopened.CurrentConversation()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	if len(current.Messages) != 2 || current.Messages[0].Text != "pan the drums" {
 		t.Fatalf("expected the last conversation to be the open one, got %+v", current.Messages)
 	}
@@ -160,13 +222,22 @@ func TestRememberedContextSurvivesARestart(t *testing.T) {
 	brain := &stubBrain{response: AgentResponse{Message: "Track 2."}}
 	service := NewAgentService(brain, nil, &stubLiveness{}, nil, path)
 
-	service.SendCommand("which track is the vocals")
+	if _, err := service.SendCommand("which track is the vocals"); err != nil {
+		t.Fatal(err)
+	}
 	brain.Restore([]Exchange{{Question: "which track is the vocals", Answer: "Track 2."}})
-	first, _ := service.CurrentConversation()
-	service.StartConversation()
+	first, fixtureErr := service.CurrentConversation()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
+	if _, err := service.StartConversation(); err != nil {
+		t.Fatal(err)
+	}
 
 	reopened := NewAgentService(&stubBrain{}, nil, &stubLiveness{}, nil, path)
-	reopened.OpenConversation(first.ID)
+	if _, err := reopened.OpenConversation(first.ID); err != nil {
+		t.Fatal(err)
+	}
 
 	remembered := reopened.agent.Recall()
 	if len(remembered) != 1 || remembered[0].Answer != "Track 2." {
@@ -178,14 +249,22 @@ func TestRememberedContextSurvivesARestart(t *testing.T) {
 // be correctable.
 func TestAConversationCanBeRenamed(t *testing.T) {
 	service := NewAgentService(&stubBrain{}, nil, &stubLiveness{}, nil, "")
-	service.SendCommand("mute the vocals")
-	current, _ := service.CurrentConversation()
+	if _, err := service.SendCommand("mute the vocals"); err != nil {
+		t.Fatal(err)
+	}
+	current, fixtureErr := service.CurrentConversation()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 
 	if _, err := service.RenameConversation(current.ID, "  vocal pass  "); err != nil {
 		t.Fatalf("unexpected Go error: %v", err)
 	}
 
-	threads, _ := service.Conversations()
+	threads, fixtureErr := service.Conversations()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	if threads[0].Title != "vocal pass" {
 		t.Fatalf("expected the new name, trimmed, got %q", threads[0].Title)
 	}
@@ -194,10 +273,18 @@ func TestAConversationCanBeRenamed(t *testing.T) {
 // An empty name would leave a nameless row in the list.
 func TestRenamingToNothingIsRefused(t *testing.T) {
 	service := NewAgentService(&stubBrain{}, nil, &stubLiveness{}, nil, "")
-	service.SendCommand("mute the vocals")
-	current, _ := service.CurrentConversation()
+	if _, err := service.SendCommand("mute the vocals"); err != nil {
+		t.Fatal(err)
+	}
+	current, fixtureErr := service.CurrentConversation()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 
-	response, _ := service.RenameConversation(current.ID, "   ")
+	response, fixtureErr := service.RenameConversation(current.ID, "   ")
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 
 	if response.Error == nil {
 		t.Fatal("expected an empty name to be refused")
@@ -206,16 +293,28 @@ func TestRenamingToNothingIsRefused(t *testing.T) {
 
 func TestAConversationCanBeDeleted(t *testing.T) {
 	service := NewAgentService(&stubBrain{}, nil, &stubLiveness{}, nil, "")
-	service.SendCommand("mute the vocals")
-	first, _ := service.CurrentConversation()
-	service.StartConversation()
-	service.SendCommand("pan the drums")
+	if _, err := service.SendCommand("mute the vocals"); err != nil {
+		t.Fatal(err)
+	}
+	first, fixtureErr := service.CurrentConversation()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
+	if _, err := service.StartConversation(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.SendCommand("pan the drums"); err != nil {
+		t.Fatal(err)
+	}
 
 	if _, err := service.DeleteConversation(first.ID); err != nil {
 		t.Fatalf("unexpected Go error: %v", err)
 	}
 
-	threads, _ := service.Conversations()
+	threads, fixtureErr := service.Conversations()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	if len(threads) != 1 || threads[0].Title != "pan the drums" {
 		t.Fatalf("expected only the other conversation, got %+v", threads)
 	}
@@ -227,10 +326,19 @@ func TestDeletingTheOpenConversationSwitchesToAnother(t *testing.T) {
 	brain := &stubBrain{response: AgentResponse{Message: "Done."}}
 	service := NewAgentService(brain, nil, &stubLiveness{}, nil, "")
 
-	service.SendCommand("mute the vocals")
-	service.StartConversation()
-	service.SendCommand("pan the drums")
-	open, _ := service.CurrentConversation()
+	if _, err := service.SendCommand("mute the vocals"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.StartConversation(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.SendCommand("pan the drums"); err != nil {
+		t.Fatal(err)
+	}
+	open, fixtureErr := service.CurrentConversation()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 
 	replacement, err := service.DeleteConversation(open.ID)
 	if err != nil {
@@ -248,12 +356,22 @@ func TestDeletingTheOpenConversationSwitchesToAnother(t *testing.T) {
 // selection.
 func TestDeletingTheOnlyConversationLeavesAFreshOne(t *testing.T) {
 	service := NewAgentService(&stubBrain{}, nil, &stubLiveness{}, nil, "")
-	service.SendCommand("mute the vocals")
-	only, _ := service.CurrentConversation()
+	if _, err := service.SendCommand("mute the vocals"); err != nil {
+		t.Fatal(err)
+	}
+	only, fixtureErr := service.CurrentConversation()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 
-	service.DeleteConversation(only.ID)
+	if _, err := service.DeleteConversation(only.ID); err != nil {
+		t.Fatal(err)
+	}
 
-	current, _ := service.CurrentConversation()
+	current, fixtureErr := service.CurrentConversation()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	if current.ID == only.ID {
 		t.Fatal("the deleted conversation is still current")
 	}
@@ -269,18 +387,23 @@ func TestAnAnswerLandsInTheConversationThatAskedIt(t *testing.T) {
 	// would block too and the test would wait on itself.
 	brain := &stubBrain{response: AgentResponse{Message: "Muted."}}
 	service := NewAgentService(brain, nil, &stubLiveness{}, nil, "")
-	service.SendCommand("first")
-	asking, _ := service.CurrentConversation()
+	if _, err := service.SendCommand("first"); err != nil {
+		t.Fatal(err)
+	}
+	asking, fixtureErr := service.CurrentConversation()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 
 	brain.mu.Lock()
 	brain.block = make(chan struct{})
 	block := brain.block
 	brain.mu.Unlock()
 
-	done := make(chan struct{})
+	done := make(chan error, 1)
 	go func() {
-		service.SendCommand("mute the vocals")
-		close(done)
+		_, err := service.SendCommand("mute the vocals")
+		done <- err
 	}()
 
 	// Wait for the turn to be under way, then move to another conversation.
@@ -291,16 +414,26 @@ func TestAnAnswerLandsInTheConversationThatAskedIt(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
-	service.StartConversation()
+	if _, err := service.StartConversation(); err != nil {
+		t.Fatal(err)
+	}
 	close(block)
-	<-done
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
 
-	elsewhere, _ := service.CurrentConversation()
+	elsewhere, fixtureErr := service.CurrentConversation()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	if len(elsewhere.Messages) != 0 {
 		t.Fatalf("the answer landed in the conversation the user moved to: %+v", elsewhere.Messages)
 	}
 
-	original, _ := service.OpenConversation(asking.ID)
+	original, fixtureErr := service.OpenConversation(asking.ID)
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	last := original.Messages[len(original.Messages)-1]
 	if last.Text != "Muted." {
 		t.Fatalf("the answer is missing from the conversation that asked: %+v", original.Messages)
@@ -314,9 +447,16 @@ func TestAnAnswerToADeletedConversationIsDropped(t *testing.T) {
 	// first one's reply and call it the second one's.
 	brain := &stubBrain{response: AgentResponse{Message: "The first answer."}}
 	service := NewAgentService(brain, nil, &stubLiveness{}, nil, "")
-	service.SendCommand("first")
-	service.StartConversation()
-	doomed, _ := service.CurrentConversation()
+	if _, err := service.SendCommand("first"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.StartConversation(); err != nil {
+		t.Fatal(err)
+	}
+	doomed, fixtureErr := service.CurrentConversation()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 
 	brain.mu.Lock()
 	brain.block = make(chan struct{})
@@ -324,10 +464,10 @@ func TestAnAnswerToADeletedConversationIsDropped(t *testing.T) {
 	brain.response = AgentResponse{Message: "Muted."}
 	brain.mu.Unlock()
 
-	done := make(chan struct{})
+	done := make(chan error, 1)
 	go func() {
-		service.SendCommand("mute the vocals")
-		close(done)
+		_, err := service.SendCommand("mute the vocals")
+		done <- err
 	}()
 
 	deadline := time.Now().Add(time.Second)
@@ -337,11 +477,18 @@ func TestAnAnswerToADeletedConversationIsDropped(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
-	service.DeleteConversation(doomed.ID)
+	if _, err := service.DeleteConversation(doomed.ID); err != nil {
+		t.Fatal(err)
+	}
 	close(block)
-	<-done
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
 
-	remaining, _ := service.CurrentConversation()
+	remaining, fixtureErr := service.CurrentConversation()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	for _, message := range remaining.Messages {
 		if message.Text == "Muted." {
 			t.Fatal("the answer was moved into a conversation it was not part of")
@@ -354,18 +501,31 @@ func TestAnAnswerToADeletedConversationIsDropped(t *testing.T) {
 func TestStartingAgainReusesTheEmptyConversation(t *testing.T) {
 	service := NewAgentService(&stubBrain{}, nil, &stubLiveness{}, nil, "")
 
-	first, _ := service.StartConversation()
-	second, _ := service.StartConversation()
+	first, fixtureErr := service.StartConversation()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
+	second, fixtureErr := service.StartConversation()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	if first.ID != second.ID {
 		t.Fatalf("a second start opened another empty thread: %s then %s", first.ID, second.ID)
 	}
 
-	service.SendCommand("Mute the vocals")
-	third, _ := service.StartConversation()
+	if _, err := service.SendCommand("Mute the vocals"); err != nil {
+		t.Fatal(err)
+	}
+	third, fixtureErr := service.StartConversation()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	if third.ID == first.ID {
 		t.Fatal("a thread with something said in it was reused as the new one")
 	}
-	if threads, _ := service.Conversations(); len(threads) != 2 {
+	if threads, fixtureErr := service.Conversations(); fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	} else if len(threads) != 2 {
 		t.Fatalf("expected 2 conversations, got %d", len(threads))
 	}
 }

@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"encoding/json"
+
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/winterstim/tonelab/internal/agent"
 )
@@ -33,8 +34,9 @@ func toolOutput(result agent.Result) *mcp.CallToolResult {
 			hint = "Call list_tracks to see the valid track IDs."
 		}
 		failure["hint"] = hint
-		encoded, _ := json.Marshal(structured)
-		body = string(encoded)
+		if encoded, err := json.Marshal(structured); err == nil {
+			body = string(encoded)
+		}
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: body}}, StructuredContent: structured, IsError: ok}
 }

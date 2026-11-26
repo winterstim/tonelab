@@ -61,6 +61,13 @@ func buildJudgePrompt(s Scenario, o Observation, r Result) string {
 		}
 	}
 
+	writeJudgeSteps(&b, o)
+
+	fmt.Fprintf(&b, "\nFinal answer:\n%s\n", r.Answer)
+	return b.String()
+}
+
+func writeJudgeSteps(b *strings.Builder, o Observation) {
 	b.WriteString("\nExecuted tool steps:\n")
 	stepCount := 0
 	for _, resp := range o.Responses {
@@ -70,18 +77,15 @@ func buildJudgePrompt(s Scenario, o Observation, r Result) string {
 			if st.Failed {
 				status = " [FAILED]"
 			}
-			fmt.Fprintf(&b, "  %d. %s(%s)%s -> %s\n", stepCount, st.Tool, st.Arguments, status, st.Outcome)
+			fmt.Fprintf(b, "  %d. %s(%s)%s -> %s\n", stepCount, st.Tool, st.Arguments, status, st.Outcome)
 		}
 		if resp.Error != nil {
-			fmt.Fprintf(&b, "  [agent error: %s %s]\n", resp.Error.Code, resp.Error.Message)
+			fmt.Fprintf(b, "  [agent error: %s %s]\n", resp.Error.Code, resp.Error.Message)
 		}
 	}
 	if stepCount == 0 {
 		b.WriteString("  (no tool calls)\n")
 	}
-
-	fmt.Fprintf(&b, "\nFinal answer:\n%s\n", r.Answer)
-	return b.String()
 }
 
 func formatStateDiff(initial, final map[string]any) []string {

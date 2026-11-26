@@ -33,13 +33,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/codes"
 	"log"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -137,21 +138,7 @@ func New(tools *agent.Tools, opts Options) *mcp.Server {
 		srv.AddTool(toolOf(definition), s.call(definition.Name))
 	}
 
-	if !opts.DisableScripts && !opts.ReadOnly {
-		runScriptDef := tools.RunScriptDefinition()
-		srv.AddTool(&mcp.Tool{
-			Name:         runScriptDef.Name,
-			Description:  runScriptDef.Description,
-			InputSchema:  runScriptDef.InputSchema,
-			OutputSchema: outputSchema(),
-			Annotations: &mcp.ToolAnnotations{
-				ReadOnlyHint:    false,
-				DestructiveHint: ptr(false),
-				IdempotentHint:  false,
-				OpenWorldHint:   ptr(false),
-			},
-		}, s.call(runScriptDef.Name))
-	}
+	s.addScriptTool(srv, opts)
 	if s.status != nil {
 		srv.AddTool(&mcp.Tool{
 			Name:         "daw_status",
@@ -183,6 +170,24 @@ func New(tools *agent.Tools, opts Options) *mcp.Server {
 // toolOf states the agent's own account of a tool in the protocol's terms.
 // A set is not marked destructive: it replaces a value the DAW's own undo
 // brings back, where undo itself takes back whatever the DAW did last.
+func (s *server) addScriptTool(srv *mcp.Server, opts Options) {
+	if !opts.DisableScripts && !opts.ReadOnly {
+		runScriptDef := s.tools.RunScriptDefinition()
+		srv.AddTool(&mcp.Tool{
+			Name:         runScriptDef.Name,
+			Description:  runScriptDef.Description,
+			InputSchema:  runScriptDef.InputSchema,
+			OutputSchema: outputSchema(),
+			Annotations: &mcp.ToolAnnotations{
+				ReadOnlyHint:    false,
+				DestructiveHint: ptr(false),
+				IdempotentHint:  false,
+				OpenWorldHint:   ptr(false),
+			},
+		}, s.call(runScriptDef.Name))
+	}
+}
+
 func toolOf(definition agent.Tool) *mcp.Tool {
 	annotations := &mcp.ToolAnnotations{OpenWorldHint: ptr(definition.Web)}
 	switch definition.Effect {
@@ -218,14 +223,14 @@ func (s *server) call(name string) mcp.ToolHandler {
 		journal, exists := s.journals.LoadOrStore(request.Session, &UndoWindow{Journal: undo})
 		if !exists && request.Session != nil {
 			go func() {
-				_ = request.Session.Wait()
+				_ = request.Session.Wait() //nolint:errcheck // Discard the journal regardless of why the session ended.
 				s.journals.Delete(request.Session)
 			}()
 		}
 		scriptID, _ := request.Params.Meta["tonelab/script-id"].(string)
 		if token := request.Params.GetProgressToken(); name == "run_script" && token != nil && request.Session != nil {
 			ctx = agent.WithScriptProgress(ctx, func(step int, name string) {
-				_ = request.Session.NotifyProgress(ctx, &mcp.ProgressNotificationParams{ProgressToken: token, Progress: float64(step), Message: name})
+				_ = request.Session.NotifyProgress(ctx, &mcp.ProgressNotificationParams{ProgressToken: token, Progress: float64(step), Message: name}) //nolint:errcheck // A disconnected client cannot receive progress. The script response still carries its outcome.
 			})
 		}
 		result := s.runLimited(ctx, journal.(*UndoWindow), scriptID, name, request.Params.Arguments)
@@ -300,7 +305,10 @@ func (s *server) callStatus(ctx context.Context, req *mcp.CallToolRequest) (*mcp
 }
 
 func (s *server) readStatus(ctx context.Context, request *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
-	body, _ := json.Marshal(s.status())
+	body, err := json.Marshal(s.status())
+	if err != nil {
+		return nil, err
+	}
 	return contents(request.Params.URI, string(body)), nil
 }
 

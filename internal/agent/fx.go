@@ -48,11 +48,13 @@ type FXList struct {
 	Note string      `json:"note,omitempty"`
 }
 
+// ParamMatches reports candidate controls and whether a unique candidate was found.
 type ParamMatches struct {
 	Matches []ParamMatch `json:"matches"`
 	Note    string       `json:"note,omitempty"`
 }
 
+// ParamMatch identifies a plugin control by mixer track, slot, and parameter number.
 type ParamMatch struct {
 	FX     int    `json:"fx_id"`
 	FXName string `json:"fx_name"`
@@ -65,6 +67,7 @@ type ParamMatch struct {
 	Steps int    `json:"steps,omitempty"`
 }
 
+// AppliedFX carries the requested plugin value and its optional read-back.
 type AppliedFX struct {
 	Track     int      `json:"track"`
 	FX        int      `json:"fx_id"`
@@ -76,6 +79,7 @@ type AppliedFX struct {
 	Note      string   `json:"note,omitempty"`
 }
 
+// ReadFX pairs a plugin control's numeric setting with its DAW display text.
 type ReadFX struct {
 	Track  int     `json:"track"`
 	FX     int     `json:"fx_id"`
@@ -191,7 +195,20 @@ func (t *Tools) findParams(args json.RawMessage) Result {
 		return failure("no_fx", fmt.Sprintf("Track %d has no effects.", track))
 	}
 
-	words := strings.Fields(strings.ToLower(*decoded.Query))
+	found := rankParameters(chain, strings.Fields(strings.ToLower(*decoded.Query)))
+	if len(found) == 0 {
+		names := make([]string, 0, len(chain))
+		for _, fx := range chain {
+			names = append(names, quoteDAWData(fx.Name))
+		}
+		return failure("no_match", fmt.Sprintf("No parameter on track %d matches %s. The effects there are: %s. Try other words, or list_fx.",
+			track, quoteDAWData(*decoded.Query), strings.Join(names, ", ")))
+	}
+
+	return Result{Value: ParamMatches{Matches: found, Note: noteIf(stale)}, UntrustedData: untrustedProjectDataNote}
+}
+
+func rankParameters(chain []daw.FX, words []string) []ParamMatch {
 	type scored struct {
 		match ParamMatch
 		score int
@@ -200,28 +217,11 @@ func (t *Tools) findParams(args json.RawMessage) Result {
 	for _, fx := range chain {
 		fxName := strings.ToLower(fx.Name)
 		for _, param := range fx.Params {
-			name := strings.ToLower(param.Name)
-			score := 0
-			for _, word := range words {
-				switch {
-				case strings.Contains(name, word):
-					score += 2
-				case strings.Contains(fxName, word):
-					score++
-				}
-			}
+			score := scoreParamName(strings.ToLower(param.Name), fxName, words)
 			if score > 0 {
 				found = append(found, scored{ParamMatch{FX: fx.Number, FXName: asName(fx.Name), Param: param.Number, Name: asName(param.Name), Kind: param.Kind, Steps: param.Steps}, score})
 			}
 		}
-	}
-	if len(found) == 0 {
-		names := make([]string, 0, len(chain))
-		for _, fx := range chain {
-			names = append(names, quoteDAWData(fx.Name))
-		}
-		return failure("no_match", fmt.Sprintf("No parameter on track %d matches %s. The effects there are: %s. Try other words, or list_fx.",
-			track, quoteDAWData(*decoded.Query), strings.Join(names, ", ")))
 	}
 	sort.SliceStable(found, func(i, j int) bool { return found[i].score > found[j].score })
 	if len(found) > maxMatches {
@@ -231,7 +231,20 @@ func (t *Tools) findParams(args json.RawMessage) Result {
 	for _, one := range found {
 		matches = append(matches, one.match)
 	}
-	return Result{Value: ParamMatches{Matches: matches, Note: noteIf(stale)}, UntrustedData: untrustedProjectDataNote}
+	return matches
+}
+
+func scoreParamName(name, fxName string, words []string) int {
+	score := 0
+	for _, word := range words {
+		switch {
+		case strings.Contains(name, word):
+			score += 2
+		case strings.Contains(fxName, word):
+			score++
+		}
+	}
+	return score
 }
 
 func noteIf(stale bool) string {

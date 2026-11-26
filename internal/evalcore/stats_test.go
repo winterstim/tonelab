@@ -211,17 +211,17 @@ func TestScoreTrajectoryEfficiency(t *testing.T) {
 
 func TestLoadHeldoutScenarios(t *testing.T) {
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "scenarios"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "scenarios"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(root, "heldout"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "heldout"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "scenarios", "train.jsonl"), []byte(`{"id":"train-1","category":"basic","prompt":"mute","session":"s.json","expect":{}}`+"\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "scenarios", "train.jsonl"), []byte(`{"id":"train-1","category":"basic","prompt":"mute","session":"s.json","expect":{}}`+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	heldLine := `{"id":"held-1","category":"ambiguous","prompt":"make it louder","session":"s.json","clarify_reply":"Guitar","after_clarify":{"changes":[{"track":"1","param":"volume","value":0.8}]},"expect":{"clarify":true}}` + "\n"
-	if err := os.WriteFile(filepath.Join(root, "heldout", "held.jsonl"), []byte(heldLine), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "heldout", "held.jsonl"), []byte(heldLine), 0o600); err != nil {
 		t.Fatal(err)
 	}
 

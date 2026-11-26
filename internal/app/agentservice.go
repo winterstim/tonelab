@@ -29,6 +29,7 @@ type PlannedCall struct {
 	Description string
 }
 
+// AgentResponse carries the turn state that the desktop and terminal clients display.
 type AgentResponse struct {
 	Message          string
 	UsageCalls       int
@@ -60,11 +61,13 @@ type ParamChange struct {
 	Note      string
 }
 
+// AgentError is a domain failure suitable for presentation to the user.
 type AgentError struct {
 	Code    string
 	Message string
 }
 
+// DAWStatus describes the configured backend and whether it has answered recently.
 type DAWStatus struct {
 	daw.VersionInfo
 	Connected bool
@@ -234,7 +237,7 @@ func recall(agent brain) []exchange {
 	remembered := agent.Recall()
 	kept := make([]exchange, 0, len(remembered))
 	for _, one := range remembered {
-		kept = append(kept, exchange{Question: one.Question, Answer: one.Answer})
+		kept = append(kept, exchange(one))
 	}
 	return kept
 }
@@ -242,7 +245,7 @@ func recall(agent brain) []exchange {
 func restore(agent brain, memory []exchange) {
 	exchanges := make([]Exchange, 0, len(memory))
 	for _, one := range memory {
-		exchanges = append(exchanges, Exchange{Question: one.Question, Answer: one.Answer})
+		exchanges = append(exchanges, Exchange(one))
 	}
 	agent.Restore(exchanges)
 }
@@ -329,7 +332,7 @@ func (a *AgentService) Undo() (AgentResponse, error) {
 	if err := source.Undo(); err != nil {
 		failure := &AgentError{Code: "daw_command_failed", Message: "The DAW did not accept the undo."}
 		a.journal.record(JournalEntry{Command: "(undo button)", Error: failure})
-		return AgentResponse{Error: failure}, nil
+		return AgentResponse{Error: failure}, nil //nolint:nilerr // The response carries the domain failure to the UI.
 	}
 
 	answer := "Asked the DAW to undo its last change."
@@ -438,7 +441,7 @@ func (a *AgentService) GetDAWStatus() (DAWStatus, error) {
 	}); ok {
 		info, err := source.VersionInfo(probeTimeout)
 		if err != nil {
-			return DAWStatus{Detail: setup + " " + err.Error()}, nil
+			return DAWStatus{Detail: setup + " " + err.Error()}, nil //nolint:nilerr // A failed probe is represented as disconnected status.
 		}
 		return DAWStatus{Connected: true, Detail: "The DAW answered.", VersionInfo: info}, nil
 	}
@@ -524,7 +527,6 @@ func (o orchestratorBrain) Restore(exchanges []Exchange) {
 // convert moves an agent response across the UI boundary, keeping the
 // contract's types out of the agent and the agent's out of the frontend.
 func convert(response agent.Response) AgentResponse {
-
 	converted := AgentResponse{Message: response.Message, UsageCalls: response.Tokens.Calls, Cost: response.Cost, CostKnown: response.CostKnown, SessionCost: response.SessionCost, SessionCostKnown: response.SessionCostKnown}
 	if response.Error != nil {
 		converted.Error = &AgentError{Code: response.Error.Code, Message: response.Error.Message}

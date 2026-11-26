@@ -24,7 +24,6 @@ import (
 var assets embed.FS
 
 func main() {
-
 	// Settings come from a file the user edits, so no DAW name, address or
 	// endpoint is compiled in.
 	configPath, err := config.Path()
@@ -35,8 +34,10 @@ func main() {
 	// the host's, so nothing else runs.
 	if len(os.Args) > 1 && os.Args[1] == "mcp" {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		defer stop()
-		if err := mcpstdio.Serve(ctx, configPath, ""); err != nil && ctx.Err() == nil {
+		err := mcpstdio.Serve(ctx, configPath, "")
+		cancelled := ctx.Err() != nil
+		stop()
+		if err != nil && !cancelled {
 			log.Fatal(err)
 		}
 		return
@@ -104,7 +105,9 @@ func main() {
 	})
 
 	if err = desktop.Run(); err != nil {
-		log.Fatal(err)
+		log.Print(err)
+		runtime.Close()
+		os.Exit(1) //nolint:gocritic // The runtime has already been closed on this exit path.
 	}
 }
 

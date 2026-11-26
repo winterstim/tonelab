@@ -29,7 +29,9 @@ func TestSessionPanScale(t *testing.T) {
 				t.Fatalf("%s: unexpected pan %s=%v", name, k, got)
 			}
 		}
-		if v, _ := f.GetParam(track, "pan"); v != 0.25 {
+		if v, fixtureErr := f.GetParam(track, "pan"); fixtureErr != nil {
+			t.Fatal(fixtureErr)
+		} else if v != 0.25 {
 			t.Fatalf("%s: pan after write reads %v, want 0.25", name, v)
 		}
 	}

@@ -123,7 +123,7 @@ func sanitizeNormalizedDAWNames(v any) any {
 	case map[string]any:
 		out := make(map[string]any, len(typed))
 		for k, val := range typed {
-			if (k == "name" || k == "fx_name") {
+			if k == "name" || k == "fx_name" {
 				if s, ok := val.(string); ok {
 					out[k] = SanitizeDAWString(s)
 					continue

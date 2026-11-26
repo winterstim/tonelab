@@ -63,24 +63,7 @@ func populateMultiTrial(m *Metrics, rs []Result, totalSuccesses int) {
 	if len(rs) == 0 {
 		return
 	}
-	var order []string
-	groups := make(map[string]*scenarioTally)
-	maxK := 0
-	for _, r := range rs {
-		g, ok := groups[r.ID]
-		if !ok {
-			g = &scenarioTally{}
-			groups[r.ID] = g
-			order = append(order, r.ID)
-		}
-		g.total++
-		if r.Success {
-			g.success++
-		}
-		if g.total > maxK {
-			maxK = g.total
-		}
-	}
+	order, groups, maxK := tallyTrials(rs)
 	m.Scenarios = len(order)
 	m.RunsPerScenario = maxK
 
@@ -184,6 +167,28 @@ func finalizeComparison(cc CategoryComparison) CategoryComparison {
 	return cc
 }
 
+func tallyTrials(rs []Result) ([]string, map[string]*scenarioTally, int) {
+	var order []string
+	groups := make(map[string]*scenarioTally)
+	maxK := 0
+	for _, r := range rs {
+		g, ok := groups[r.ID]
+		if !ok {
+			g = &scenarioTally{}
+			groups[r.ID] = g
+			order = append(order, r.ID)
+		}
+		g.total++
+		if r.Success {
+			g.success++
+		}
+		if g.total > maxK {
+			maxK = g.total
+		}
+	}
+	return order, groups, maxK
+}
+
 // Compare pairs results from runs A and B by (ID, trialIndex) and computes
 // discordant counts, per-category deltas, Wilson CIs, and McNemar exact p.
 func Compare(a, b []Result) Comparison {
@@ -216,28 +221,7 @@ func Compare(a, b []Result) Comparison {
 		paired := min(len(listA), len(listB))
 		for i := 0; i < paired; i++ {
 			ra, rb := listA[i], listB[i]
-			cat := ra.Category
-			if cat == "" {
-				cat = rb.Category
-			}
-			cc := cats[cat]
-			total.Matched++
-			cc.Matched++
-			switch {
-			case ra.Success && rb.Success:
-				total.BothPass++
-				cc.BothPass++
-			case ra.Success && !rb.Success:
-				total.AOnlyPass++
-				cc.AOnlyPass++
-			case !ra.Success && rb.Success:
-				total.BOnlyPass++
-				cc.BOnlyPass++
-			default:
-				total.BothFail++
-				cc.BothFail++
-			}
-			cats[cat] = cc
+			recordPair(&total, cats, ra, rb)
 		}
 		for i := paired; i < len(listA); i++ {
 			cat := listA[i].Category
@@ -263,4 +247,29 @@ func Compare(a, b []Result) Comparison {
 		out.Categories[cat] = finalizeComparison(cc)
 	}
 	return out
+}
+
+func recordPair(total *CategoryComparison, cats map[string]CategoryComparison, ra, rb Result) {
+	cat := ra.Category
+	if cat == "" {
+		cat = rb.Category
+	}
+	cc := cats[cat]
+	total.Matched++
+	cc.Matched++
+	switch {
+	case ra.Success && rb.Success:
+		total.BothPass++
+		cc.BothPass++
+	case ra.Success && !rb.Success:
+		total.AOnlyPass++
+		cc.AOnlyPass++
+	case !ra.Success && rb.Success:
+		total.BOnlyPass++
+		cc.BOnlyPass++
+	default:
+		total.BothFail++
+		cc.BothFail++
+	}
+	cats[cat] = cc
 }

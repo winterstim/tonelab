@@ -26,6 +26,10 @@ import (
 )
 
 func main() {
+	os.Exit(runCLI())
+}
+
+func runCLI() int {
 	demo := flag.Bool("demo", false, "use a simulated DAW session")
 	dawName := flag.String("daw", "", "use this DAW backend for this run instead of the configured one")
 	preview := flag.Bool("preview", false, "show the plan instead of applying a one-shot command")
@@ -45,23 +49,17 @@ func main() {
 	}
 	configPath, err := config.Path()
 	if err != nil {
-		fail(err)
+		return reportError(err)
 	}
 	if flag.Arg(0) == "mcp" {
 		// Before the settings are read and the terminal is asked anything:
 		// stdout belongs to the host from here on.
 		runMCP(configPath, *dawName, flag.Args()[1:])
-		return
+		return 0
 	}
-	settings, err := config.Load(configPath)
-	if *demo {
-		var first *config.FirstRunError
-		if errors.As(err, &first) {
-			settings, _, err = config.LoadOrTemplate(configPath)
-		}
-	}
+	settings, err := loadCLISettings(configPath, *demo)
 	if err != nil {
-		fail(err)
+		return reportError(err)
 	}
 	// Asked now, while stdin is still ours: once the prompt owns it the
 	// terminal's answer would be read as keystrokes and the background
@@ -85,46 +83,80 @@ func main() {
 		}
 		return mcplocal.Release(context.Background(), dir)
 	}(); err != nil {
-		fail(err)
+		return reportError(err)
 	}
 	runtime, err := app.Assemble(settings, configPath)
 	if err != nil {
-		fail(err)
+		return reportError(err)
 	}
 	defer runtime.Close()
 
-	switch {
-	case flag.NArg() == 0:
-		if !isTerminal() {
-			fail(errors.New("interactive mode needs a terminal; pass the command as arguments"))
-		}
-		// A session kept open serves MCP hosts too, as the window does.
-		if !*demo {
-			if stop, err := mcplocal.Hold(runtime.MCPServer(), dir, nil); err == nil {
-				defer stop()
-			}
-		}
-		program := tea.NewProgram(newModel(runtime, settings, configPath))
-		if _, err := program.Run(); err != nil {
-			fail(err)
-		}
-	case flag.Arg(0) == "status":
-		status, _ := runtime.Agent.GetDAWStatus()
-		emit(*asJSON, status, func() string { return renderStatus(status) })
-	case flag.Arg(0) == "undo":
-		response, _ := runtime.Agent.Undo()
-		emit(*asJSON, response, func() string { return renderResponse(response) })
-	default:
-		text := strings.Join(flag.Args(), " ")
-		var response app.AgentResponse
-		if *preview {
-			response, _ = runtime.Agent.PreviewCommand(text)
-		} else {
-			response, _ = runtime.Agent.SendCommand(text)
-		}
-		emit(*asJSON, response, func() string { return renderResponse(response) })
-		os.Exit(exitCode(response))
+	if flag.NArg() == 0 {
+		return runInteractive(runtime, settings, configPath, *demo)
 	}
+	return runOneShot(runtime, flag.Args(), *preview, *asJSON)
+}
+
+func loadCLISettings(configPath string, demo bool) (config.Config, error) {
+	settings, err := config.Load(configPath)
+	if demo {
+		var first *config.FirstRunError
+		if errors.As(err, &first) {
+			settings, _, err = config.LoadOrTemplate(configPath)
+		}
+	}
+	return settings, err
+}
+
+func runInteractive(runtime *app.Runtime, settings config.Config, configPath string, demo bool) int {
+	if !isTerminal() {
+		return reportError(errors.New("interactive mode needs a terminal; pass the command as arguments"))
+	}
+	if !demo {
+		if stop, err := mcplocal.Hold(runtime.MCPServer(), filepath.Dir(configPath), nil); err == nil {
+			defer stop()
+		}
+	}
+	program := tea.NewProgram(newModel(runtime, settings, configPath))
+	if _, err := program.Run(); err != nil {
+		return reportError(err)
+	}
+	return 0
+}
+
+func runOneShot(runtime *app.Runtime, args []string, preview, asJSON bool) int {
+	if args[0] == "status" {
+		status, err := runtime.Agent.GetDAWStatus()
+		if err != nil {
+			return reportError(err)
+		}
+		if err := emit(asJSON, status, func() string { return renderStatus(status) }); err != nil {
+			return reportError(err)
+		}
+		return 0
+	}
+	response, err := oneShotTurn(runtime.Agent, args, preview)
+	if err != nil {
+		return reportError(err)
+	}
+	if err := emit(asJSON, response, func() string { return renderResponse(response) }); err != nil {
+		return reportError(err)
+	}
+	if args[0] == "undo" {
+		return 0
+	}
+	return exitCode(response)
+}
+
+func oneShotTurn(agent *app.AgentService, args []string, preview bool) (app.AgentResponse, error) {
+	if args[0] == "undo" {
+		return agent.Undo()
+	}
+	text := strings.Join(args, " ")
+	if preview {
+		return agent.PreviewCommand(text)
+	}
+	return agent.SendCommand(text)
 }
 
 // exitCode is what a script can branch on: 1 when the turn failed, 2 when
@@ -144,18 +176,23 @@ func exitCode(response app.AgentResponse) int {
 
 func isTerminal() bool { return term.IsTerminal(int(os.Stdout.Fd())) }
 
-func emit(asJSON bool, value any, render func() string) {
+func emit(asJSON bool, value any, render func() string) error {
 	if asJSON {
-		body, _ := json.MarshalIndent(value, "", "  ")
-		fmt.Println(string(body))
-		return
+		encoder := json.NewEncoder(os.Stdout)
+		encoder.SetIndent("", "  ")
+		return encoder.Encode(value)
 	}
-	fmt.Println(render())
+	_, err := fmt.Println(render())
+	return err
 }
 
 func fail(err error) {
+	os.Exit(reportError(err))
+}
+
+func reportError(err error) int {
 	fmt.Fprintln(os.Stderr, theme.Error.Render(err.Error()))
-	os.Exit(1)
+	return 1
 }
 
 func usage() {

@@ -1,7 +1,6 @@
 package mcpserver_test
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -16,23 +15,37 @@ func TestMCPUndoWindow(t *testing.T) {
 		t.Run(scenario, func(t *testing.T) {
 			now := time.Unix(1000, 0)
 			fake := dawtest.NewFake()
-			initialVolume, _ := fake.GetParam(1, "volume")
-			initialPan, _ := fake.GetParam(1, "pan")
+			initialVolume, fixtureErr := fake.GetParam(1, "volume")
+			if fixtureErr != nil {
+				t.Fatal(fixtureErr)
+			}
+			initialPan, fixtureErr := fake.GetParam(1, "pan")
+			if fixtureErr != nil {
+				t.Fatal(fixtureErr)
+			}
 			server := mcpserver.New(agent.NewTools(fake), mcpserver.Options{Now: func() time.Time { return now }})
 			connect := func() *mcp.ClientSession {
 				t.Helper()
-				ctx := context.Background()
+				ctx := t.Context()
 				a, b := mcp.NewInMemoryTransports()
 				ss, err := server.Connect(ctx, a, nil)
 				if err != nil {
 					t.Fatal(err)
 				}
-				t.Cleanup(func() { ss.Close() })
+				t.Cleanup(func() {
+					if err := ss.Close(); err != nil {
+						t.Error(err)
+					}
+				})
 				cs, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(ctx, b, nil)
 				if err != nil {
 					t.Fatal(err)
 				}
-				t.Cleanup(func() { cs.Close() })
+				t.Cleanup(func() {
+					if err := cs.Close(); err != nil {
+						t.Error(err)
+					}
+				})
 				return cs
 			}
 			first := connect()
@@ -56,8 +69,14 @@ func TestMCPUndoWindow(t *testing.T) {
 			}
 			check := func(volume, pan any) {
 				t.Helper()
-				gotVolume, _ := fake.GetParam(1, "volume")
-				gotPan, _ := fake.GetParam(1, "pan")
+				gotVolume, fixtureErr := fake.GetParam(1, "volume")
+				if fixtureErr != nil {
+					t.Fatal(fixtureErr)
+				}
+				gotPan, fixtureErr := fake.GetParam(1, "pan")
+				if fixtureErr != nil {
+					t.Fatal(fixtureErr)
+				}
 				if gotVolume != volume || gotPan != pan {
 					t.Fatalf("volume/pan %v/%v, want %v/%v", gotVolume, gotPan, volume, pan)
 				}

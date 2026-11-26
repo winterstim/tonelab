@@ -21,7 +21,7 @@ type comparableReport struct {
 }
 
 func loadComparableResults(path string) ([]evalcore.Result, error) {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- The report path comes from a local CLI argument.
 	if err != nil {
 		return nil, err
 	}
@@ -90,14 +90,16 @@ func runCompare(args []string, stdout, stderr io.Writer) error {
 	}
 
 	cmp := evalcore.Compare(resA, resB)
-	fmt.Fprint(stdout, formatComparisonTable(cmp))
+	if _, err := fmt.Fprint(stdout, formatComparisonTable(cmp)); err != nil {
+		return err
+	}
 
 	if *out != "" {
 		data, err := json.MarshalIndent(cmp, "", "  ")
 		if err != nil {
 			return err
 		}
-		if err := os.WriteFile(*out, append(data, '\n'), 0644); err != nil {
+		if err := os.WriteFile(*out, append(data, '\n'), 0o600); err != nil {
 			return err
 		}
 	}

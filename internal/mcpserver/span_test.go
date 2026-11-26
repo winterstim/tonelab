@@ -1,7 +1,6 @@
 package mcpserver
 
 import (
-	"context"
 	"testing"
 
 	"go.opentelemetry.io/otel"
@@ -15,7 +14,7 @@ func TestMCPSpanPropagatesTraceparent(t *testing.T) {
 	provider := sdk.NewTracerProvider(sdk.WithSpanProcessor(recorder))
 	otel.SetTracerProvider(provider)
 	defer otel.SetTracerProvider(prior)
-	_, span := toolSpan(context.Background(), "set_param", map[string]any{
+	_, span := toolSpan(t.Context(), "set_param", map[string]any{
 		"traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
 		"value":       "private",
 	})

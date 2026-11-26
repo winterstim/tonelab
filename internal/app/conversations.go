@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -135,7 +136,9 @@ func (c *conversations) saveLocked() {
 	if err := os.WriteFile(temporary, body, 0o600); err != nil {
 		return
 	}
-	os.Rename(temporary, c.path)
+	if err := os.Rename(temporary, c.path); err != nil {
+		log.Printf("save conversations: %v", err)
+	}
 }
 
 // rename replaces a thread's title with one the user chose. A generated title

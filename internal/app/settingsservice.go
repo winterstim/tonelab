@@ -77,7 +77,7 @@ func theme(name string) string {
 	}
 }
 
-// live and previews are nil in a process that runs no agent of its own,
+// NewSettingsService can take nil live and preview agents in a process that runs no agent of its own,
 // such as the MCP server: the file is then written for the next start.
 func NewSettingsService(path string, live, previews *agent.Orchestrator, applySearch func(search.Provider)) *SettingsService {
 	return &SettingsService{path: path, agent: live, previews: previews, applySearch: applySearch}
@@ -88,7 +88,7 @@ func NewSettingsService(path string, live, previews *agent.Orchestrator, applySe
 func (s *SettingsService) Get() (Settings, error) {
 	settings, err := config.Load(s.path)
 	if err != nil {
-		return Settings{DAWAvailable: daw.Backends(), SearchAvailable: search.Providers(), Theme: "system"}, nil
+		return Settings{DAWAvailable: daw.Backends(), SearchAvailable: search.Providers(), Theme: "system"}, nil //nolint:nilerr // The settings form must open with defaults even if the file is unreadable.
 	}
 
 	return Settings{
@@ -159,8 +159,8 @@ func (s *SettingsService) Save(incoming Settings, apiKey, searchKey string) (Set
 		updated.Search = config.Search{}
 	}
 
-	if err := config.Save(s.path, updated); err != nil {
-		return SettingsResult{Error: &AgentError{
+	if err := config.Save(s.path, updated); err != nil { //nolint:nilerr // The form renders the structured validation failure.
+		return SettingsResult{Error: &AgentError{ //nolint:nilerr // Settings validation errors are returned in the form response.
 			Code:    "settings_invalid",
 			Message: err.Error(),
 		}}, nil
@@ -175,8 +175,10 @@ func (s *SettingsService) Save(incoming Settings, apiKey, searchKey string) (Set
 	}
 	if s.applySearch != nil {
 		// Validated by config.Save already, so this cannot fail here.
-		provider, _ := search.New(updated.SearchConfig())
-		s.applySearch(provider)
+		provider, err := search.New(updated.SearchConfig())
+		if err == nil {
+			s.applySearch(provider)
+		}
 	}
 
 	// The DAW connection does not: its transport and listener are opened once

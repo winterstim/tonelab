@@ -44,8 +44,12 @@ func TestToolsModeUsesMCPCatalogAndUnits(t *testing.T) {
 	}
 	for i, tool := range got {
 		var a, b any
-		_ = json.Unmarshal(tool.Function.Parameters, &a)
-		_ = json.Unmarshal([]byte(want[i].InputSchemaJSON()), &b)
+		if err := json.Unmarshal(tool.Function.Parameters, &a); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal([]byte(want[i].InputSchemaJSON()), &b); err != nil {
+			t.Fatal(err)
+		}
 		if tool.Function.Name != want[i].Name || !reflect.DeepEqual(a, b) {
 			t.Fatalf("catalog differs at %s", want[i].Name)
 		}

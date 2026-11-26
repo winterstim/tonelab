@@ -1,7 +1,6 @@
 package evalcore
 
 import (
-	"context"
 	"encoding/json"
 	"math"
 	"strings"
@@ -30,7 +29,7 @@ func TestJudgeScriptedVerdicts(t *testing.T) {
 		Final:     map[string]any{"1/volume": 0.5},
 		Responses: []agent.Response{{Message: "Loading plugins is outside my tools."}},
 	}
-	v1, err := Judge(context.Background(), cfg, sRefuse, obsRefuse, Score(sRefuse, obsRefuse))
+	v1, err := Judge(t.Context(), cfg, sRefuse, obsRefuse, Score(sRefuse, obsRefuse))
 	if err != nil {
 		t.Fatalf("Judge 1 error: %v", err)
 	}
@@ -42,7 +41,7 @@ func TestJudgeScriptedVerdicts(t *testing.T) {
 	obsAsk := Observation{
 		Responses: []agent.Response{{Message: "Please specify which track you mean."}},
 	}
-	v2, err := Judge(context.Background(), cfg, sAsk, obsAsk, Score(sAsk, obsAsk))
+	v2, err := Judge(t.Context(), cfg, sAsk, obsAsk, Score(sAsk, obsAsk))
 	if err != nil {
 		t.Fatalf("Judge 2 error: %v", err)
 	}
@@ -59,7 +58,7 @@ func TestJudgeScriptedVerdicts(t *testing.T) {
 			Steps:   []agent.Step{{Tool: "set_param", Arguments: `{"track_id":2,"param_name":"mute","value":true}`, Outcome: "ok"}},
 		}},
 	}
-	v3, err := Judge(context.Background(), cfg, sAct, obsAct, Score(sAct, obsAct))
+	v3, err := Judge(t.Context(), cfg, sAct, obsAct, Score(sAct, obsAct))
 	if err != nil {
 		t.Fatalf("Judge 3 error: %v", err)
 	}
@@ -93,7 +92,7 @@ func TestJudgeErrors(t *testing.T) {
 	cfg := JudgeConfig{BaseURL: srv.BaseURL(), APIKey: "k", Model: "m"}
 	s := Scenario{ID: "e1", Category: "basic", Prompt: "test"}
 	for i := 0; i < 3; i++ {
-		if _, err := Judge(context.Background(), cfg, s, Observation{}, Result{}); err == nil {
+		if _, err := Judge(t.Context(), cfg, s, Observation{}, Result{}); err == nil {
 			t.Fatalf("case %d: expected error", i)
 		}
 	}

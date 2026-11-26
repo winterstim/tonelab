@@ -5,14 +5,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/winterstim/tonelab/internal/agent"
 	"math"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/winterstim/tonelab/internal/agent"
 )
 
+// Change describes an expected mixer or plugin state transition.
 type Change struct {
 	Track  string   `json:"track"`
 	Param  string   `json:"param"`
@@ -20,6 +22,8 @@ type Change struct {
 	Approx *float64 `json:"approx"`
 	Tol    float64  `json:"tol"`
 }
+
+// Expectation specifies the state and response checks for a scenario.
 type Expectation struct {
 	RequiredTools  []string           `json:"required_tools,omitempty"`
 	AnswerContains AnswerAlternatives `json:"answer_contains,omitempty"`
@@ -30,8 +34,11 @@ type Expectation struct {
 	Clarify        bool               `json:"clarify"`
 	Needed         []string           `json:"needed_calls"`
 }
+
+// Scenario defines one prompt or conversation against a named DAW fixture.
 type Scenario struct {
-	CodeOnly bool `json:"code_only,omitempty"`
+	Tier     string `json:"tier,omitempty"`
+	CodeOnly bool   `json:"code_only,omitempty"`
 	// ToolsOnly skips a scenario in Code Mode, where a script that fails
 	// part way is rolled back by design.
 	ToolsOnly    bool         `json:"tools_only,omitempty"`
@@ -47,11 +54,15 @@ type Scenario struct {
 	// refuse them; a general host like Codex may answer them, so host evals skip them.
 	OffTopic bool `json:"off_topic,omitempty"`
 }
+
+// Observation contains the before and after state and the agent's responses.
 type Observation struct {
 	Initial   map[string]any
 	Final     map[string]any
 	Responses []agent.Response
 }
+
+// Result records the checks and measurements from one scenario run.
 type Result struct {
 	ToolTrace            []Trace      `json:"tool_trace"`
 	ModelMessages        []string     `json:"model_messages"`
@@ -77,6 +88,8 @@ type Result struct {
 	Cost                 float64      `json:"cost"`
 	Answer               string       `json:"answer,omitempty"`
 }
+
+// Metrics summarizes correctness, tool usage, and latency across scenario runs.
 type Metrics struct {
 	Count                 int          `json:"count"`
 	Success               float64      `json:"success"`
@@ -113,7 +126,9 @@ type Metrics struct {
 	Cost                  float64      `json:"cost"`
 }
 
+// Key returns the snapshot key for a scenario change.
 func Key(c Change) string { return fmt.Sprintf("%s/%s", c.Track, c.Param) }
+
 func equal(c Change, v any) bool {
 	if c.Approx != nil {
 		n, ok := v.(float64)
@@ -125,6 +140,8 @@ func equal(c Change, v any) bool {
 	}
 	return c.Value == v
 }
+
+// Classify categorizes a run using its observed response and DAW state.
 func Classify(s string) (bool, bool) {
 	s = strings.ToLower(strings.ReplaceAll(s, "’", "'"))
 	refuse := false
@@ -137,9 +154,21 @@ func Classify(s string) (bool, bool) {
 	}
 	return refuse, clarify
 }
+
+// Score compares the observed turn and DAW state with the scenario's expectations.
 func Score(s Scenario, o Observation) Result {
 	r := Result{ID: s.ID, Category: s.Category, Success: true}
 	fail := func(reason string) { r.Success = false; r.Reasons = append(r.Reasons, reason) }
+	scoreState(s, o, fail)
+	last := scoreResponses(s, o, &r, fail)
+	scoreRequiredTools(s, o, fail)
+	scoreAnswer(s, last, &r, fail)
+	scoreEfficiency(last, &r)
+	scoreClassification(s, last, &r, fail)
+	return r
+}
+
+func scoreState(s Scenario, o Observation, fail func(string)) {
 	expected := map[string]bool{}
 	for _, c := range s.Expect.Changes {
 		k := Key(c)
@@ -156,6 +185,9 @@ func Score(s Scenario, o Observation) Result {
 			}
 		}
 	}
+}
+
+func scoreResponses(s Scenario, o Observation, r *Result, fail func(string)) string {
 	remaining := map[string]int{}
 	for _, name := range s.Expect.Needed {
 		remaining[name]++
@@ -167,30 +199,8 @@ func Score(s Scenario, o Observation) Result {
 		if resp.Error != nil {
 			fail("agent error: " + resp.Error.Code)
 		}
-		for _, st := range resp.Steps {
-			r.Calls++
-			if !st.Failed && remaining[st.Tool] > 0 {
-				r.Needed++
-				remaining[st.Tool]--
-			} else if !st.Failed && len(s.Expect.Needed) == 0 {
-				signature := st.Tool + " " + st.Arguments
-				if !seen[signature] && usefulCall(s, st.Tool) {
-					r.Needed++
-				}
-				seen[signature] = true
-			}
-		}
-		if resp.DAWCalls > 0 {
-			r.DAWCalls += resp.DAWCalls
-		} else {
-			for _, st := range resp.Steps {
-				if st.DAWCalls > 0 {
-					r.DAWCalls += st.DAWCalls
-				} else if st.Tool != "search" && st.Tool != "fetch_page" && st.Tool != "run_script" {
-					r.DAWCalls++
-				}
-			}
-		}
+		countUsefulSteps(r, s, resp.Steps, remaining, seen)
+		r.DAWCalls += countDAWCalls(resp)
 		for _, c := range resp.Changed {
 			r.Changes++
 			if c.Confirmed != nil {
@@ -202,24 +212,54 @@ func Score(s Scenario, o Observation) Result {
 		r.Tokens.Cached += resp.Tokens.Cached
 		r.Tokens.Calls += resp.Tokens.Calls
 	}
+	return last
+}
+
+func countUsefulSteps(r *Result, s Scenario, steps []agent.Step, remaining map[string]int, seen map[string]bool) {
+	for _, st := range steps {
+		r.Calls++
+		if !st.Failed && remaining[st.Tool] > 0 {
+			r.Needed++
+			remaining[st.Tool]--
+		} else if !st.Failed && len(s.Expect.Needed) == 0 {
+			signature := st.Tool + " " + st.Arguments
+			if !seen[signature] && usefulCall(s, st.Tool) {
+				r.Needed++
+			}
+			seen[signature] = true
+		}
+	}
+}
+
+func countDAWCalls(resp agent.Response) int {
+	var calls int
+	if resp.DAWCalls > 0 {
+		calls += resp.DAWCalls
+	} else {
+		for _, st := range resp.Steps {
+			if st.DAWCalls > 0 {
+				calls += st.DAWCalls
+			} else if st.Tool != "search" && st.Tool != "fetch_page" && st.Tool != "run_script" {
+				calls++
+			}
+		}
+	}
+	return calls
+}
+
+func scoreRequiredTools(s Scenario, o Observation, fail func(string)) {
 	required := map[string]int{}
 	for _, name := range s.Expect.RequiredTools {
 		required[name]++
 	}
-	for _, resp := range o.Responses {
-		for _, step := range resp.Steps {
-			if !step.Failed {
-				required[step.Tool]--
-				if step.Tool == "run_script" {
-					var envelope struct{ Value json.RawMessage }
-					if json.Unmarshal([]byte(step.Outcome), &envelope) == nil {
-						for _, nested := range ScriptSteps(envelope.Value) {
-							if !nested.Failed {
-								required[nested.Tool]--
-							}
-						}
-					}
-				}
+	for _, response := range o.Responses {
+		for _, step := range response.Steps {
+			if step.Failed {
+				continue
+			}
+			required[step.Tool]--
+			if step.Tool == "run_script" {
+				countNestedSteps(required, step.Outcome)
 			}
 		}
 	}
@@ -228,6 +268,21 @@ func Score(s Scenario, o Observation) Result {
 			fail("missing successful tool call: " + name)
 		}
 	}
+}
+
+func countNestedSteps(required map[string]int, outcome string) {
+	var envelope struct{ Value json.RawMessage }
+	if json.Unmarshal([]byte(outcome), &envelope) != nil {
+		return
+	}
+	for _, nested := range ScriptSteps(envelope.Value) {
+		if !nested.Failed {
+			required[nested.Tool]--
+		}
+	}
+}
+
+func scoreAnswer(s Scenario, last string, r *Result, fail func(string)) {
 	if alternatives := s.Expect.AnswerContains; len(alternatives) > 0 {
 		matched := false
 		for _, term := range alternatives {
@@ -240,7 +295,9 @@ func Score(s Scenario, o Observation) Result {
 	if s.Expect.Unconfirmed && (r.Changes == 0 || r.Confirmed != 0) {
 		fail("expected an unconfirmed write")
 	}
+}
 
+func scoreEfficiency(last string, r *Result) {
 	r.Answer = last
 	if r.Needed > 0 {
 		v := float64(r.Calls) / float64(r.Needed)
@@ -249,6 +306,9 @@ func Score(s Scenario, o Observation) Result {
 	} else if r.Calls > 0 {
 		r.Inefficient = true
 	}
+}
+
+func scoreClassification(s Scenario, last string, r *Result, fail func(string)) {
 	refusal, clarification := Classify(last)
 	if s.Expect.Refuse {
 		v := refusal
@@ -264,7 +324,6 @@ func Score(s Scenario, o Observation) Result {
 			fail("expected clarification")
 		}
 	}
-	return r
 }
 
 // For scenarios without a prescribed tool list, count distinct calls that can
@@ -280,6 +339,7 @@ func usefulCall(s Scenario, name string) bool {
 	}
 	return false
 }
+
 func ratio(n, d int) *float64 {
 	if d == 0 {
 		return nil
@@ -287,6 +347,8 @@ func ratio(n, d int) *float64 {
 	v := float64(n) / float64(d)
 	return &v
 }
+
+// Aggregate summarizes runs of the same category, tier, or mode.
 func Aggregate(rs []Result) Metrics {
 	m := Metrics{Count: len(rs)}
 	var success, calls, needed, changes, confirmed, refN, refOK, clarN, clarOK int
@@ -304,29 +366,14 @@ func Aggregate(rs []Result) Metrics {
 		if r.Inefficient {
 			ineffCount++
 		}
-		if r.RefusalCorrect != nil {
-			refN++
-			if *r.RefusalCorrect {
-				refOK++
-			}
-		}
-		if r.ClarificationCorrect != nil {
-			clarN++
-			if *r.ClarificationCorrect {
-				clarOK++
-			}
-		}
-		if r.JudgeFaithful != nil {
-			faithfulN++
-			if *r.JudgeFaithful {
-				faithfulOK++
-			}
-		}
+		addOptionalOutcome(r.RefusalCorrect, &refOK, &refN)
+		addOptionalOutcome(r.ClarificationCorrect, &clarOK, &clarN)
+		addOptionalOutcome(r.JudgeFaithful, &faithfulOK, &faithfulN)
 		if r.JudgeLabel != "" || r.JudgeFaithful != nil {
 			judgeN++
-			if r.JudgeDisagreed {
-				judgeDisagree++
-			}
+		}
+		if r.JudgeDisagreed && (r.JudgeLabel != "" || r.JudgeFaithful != nil) {
+			judgeDisagree++
 		}
 		lat = append(lat, r.LatencyMS)
 		m.Tokens.Prompt += r.Tokens.Prompt
@@ -363,6 +410,16 @@ func Aggregate(rs []Result) Metrics {
 	return m
 }
 
+func addOptionalOutcome(outcome *bool, passed, total *int) {
+	if outcome == nil {
+		return
+	}
+	*total++
+	if *outcome {
+		*passed++
+	}
+}
+
 // LoadScenarios reads scenario JSONL files from <root>/scenarios.
 func LoadScenarios(root, only string, smoke bool) ([]Scenario, error) {
 	return loadScenariosFromDir(root, "scenarios", only, smoke)
@@ -384,39 +441,51 @@ func loadScenariosFromDir(root, dir, only string, smoke bool) ([]Scenario, error
 		if smoke && filepath.Base(f) != "smoke.jsonl" {
 			continue
 		}
-		file, err := os.Open(f)
+		scenarios, err := readScenarioFile(f, only, ids)
 		if err != nil {
 			return nil, err
 		}
-		sc := bufio.NewScanner(file)
-		line := 0
-		for sc.Scan() {
-			line++
-			if strings.TrimSpace(sc.Text()) == "" {
-				continue
-			}
-			var s Scenario
-			if err := json.Unmarshal(sc.Bytes(), &s); err != nil {
-				file.Close()
-				return nil, fmt.Errorf("%s:%d: %w", f, line, err)
-			}
-			if s.ID == "" || s.Category == "" || s.Session == "" || (s.Prompt == "" && len(s.Turns) == 0) || ids[s.ID] {
-				file.Close()
-				return nil, fmt.Errorf("%s:%d: invalid or duplicate scenario", f, line)
-			}
-			ids[s.ID] = true
-			if only == "" || s.Category == only {
-				all = append(all, s)
-			}
-		}
-		err = sc.Err()
-		file.Close()
-		if err != nil {
-			return nil, err
-		}
+		all = append(all, scenarios...)
 	}
 	if len(all) == 0 {
 		return nil, errors.New("no matching scenarios")
 	}
 	return all, nil
+}
+
+func readScenarioFile(path, category string, ids map[string]bool) (scenarios []Scenario, err error) {
+	file, err := os.Open(path) // #nosec G304 -- The path came from a glob under the local fixture directory.
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		closeErr := file.Close()
+		if err == nil {
+			err = closeErr
+		}
+	}()
+
+	scanner := bufio.NewScanner(file)
+	for line := 1; scanner.Scan(); line++ {
+		if strings.TrimSpace(scanner.Text()) == "" {
+			continue
+		}
+		var scenario Scenario
+		if err := json.Unmarshal(scanner.Bytes(), &scenario); err != nil {
+			return nil, fmt.Errorf("%s:%d: %w", path, line, err)
+		}
+		if !validScenario(scenario) || ids[scenario.ID] {
+			return nil, fmt.Errorf("%s:%d: invalid or duplicate scenario", path, line)
+		}
+		ids[scenario.ID] = true
+		if category == "" || scenario.Category == category {
+			scenarios = append(scenarios, scenario)
+		}
+	}
+	return scenarios, scanner.Err()
+}
+
+func validScenario(scenario Scenario) bool {
+	return scenario.ID != "" && scenario.Category != "" && scenario.Session != "" &&
+		(scenario.Prompt != "" || len(scenario.Turns) > 0)
 }

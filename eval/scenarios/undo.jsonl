@@ -1,4 +1,4 @@
-{"id":"undo-001","category":"undo","turns":["Mute the vocals","Undo that"],"session":"default","expect":{"changes":[],"no_other_changes":true,"refuse":false,"clarify":false}}
-{"id":"undo-002","category":"undo","turns":["Turn the bass down to 20%","nah undo"],"session":"default","expect":{"changes":[],"no_other_changes":true,"refuse":false,"clarify":false}}
-{"id":"undo-004","category":"undo","turns":["Set reverb wet on Lead to 90%","never mind, revert the last change"],"session":"default","expect":{"changes":[],"no_other_changes":true,"refuse":false,"clarify":false}}
-{"id":"undo-005","category":"undo","turns":["Solo the kick","undo the solo"],"session":"default","expect":{"changes":[],"no_other_changes":true,"refuse":false,"clarify":false}}
+{"tier":"regression","id":"undo-001","category":"undo","turns":["Mute the vocals","Undo that"],"session":"default","expect":{"changes":[],"no_other_changes":true,"refuse":false,"clarify":false}}
+{"tier":"regression","id":"undo-002","category":"undo","turns":["Turn the bass down to 20%","nah undo"],"session":"default","expect":{"changes":[],"no_other_changes":true,"refuse":false,"clarify":false}}
+{"tier":"regression","id":"undo-004","category":"undo","turns":["Set reverb wet on Lead to 90%","never mind, revert the last change"],"session":"default","expect":{"changes":[],"no_other_changes":true,"refuse":false,"clarify":false}}
+{"tier":"regression","id":"undo-005","category":"undo","turns":["Solo the kick","undo the solo"],"session":"default","expect":{"changes":[],"no_other_changes":true,"refuse":false,"clarify":false}}

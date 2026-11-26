@@ -128,7 +128,9 @@ func TestSettingFieldsParseTheirValues(t *testing.T) {
 				t.Fatal("preview is on or off")
 			}
 		case "search":
-			f.set(&s, "off")
+			if err := f.set(&s, "off"); err != nil {
+				t.Fatal(err)
+			}
 			if s.SearchProvider != "" || f.get(s) != "off" {
 				t.Fatal("search off is an empty provider shown as off")
 			}
@@ -177,17 +179,20 @@ func collect(cmd tea.Cmd) []tea.Msg {
 func printed(msgs []tea.Msg) string {
 	var out strings.Builder
 	for _, m := range msgs {
-		out.WriteString(fmt.Sprint(m))
+		fmt.Fprint(&out, m)
 	}
 	return ansi.ReplaceAllString(out.String(), "")
 }
 
-var ansi = regexp.MustCompile("\\x1b\\[[0-9;]*m")
+var ansi = regexp.MustCompile(`\x1b\[[0-9;]*m`)
 
 func TestThemesSwitchRememberAndRefuseUnknownNames(t *testing.T) {
 	t.Cleanup(func() { theme = palettes[0] })
 	runtime, path := testRuntime(t)
-	settings, _ := config.Load(path)
+	settings, fixtureErr := config.Load(path)
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	m := newModel(runtime, settings, path)
 
 	next, cmd := m.submit("/theme")
@@ -234,24 +239,34 @@ func TestThemesSwitchRememberAndRefuseUnknownNames(t *testing.T) {
 	dark := func(s lipgloss.Style) bool { return strings.Contains(s.Render("t"), "22;22;22") }
 
 	detectedDark = true
-	useTheme("adaptive")
+	if err := useTheme("adaptive"); err != nil {
+		t.Fatal(err)
+	}
 	if theme.Name != "adaptive" || paletteAt(0.5) != "#FFFFFF" || !light(theme.Text) {
 		t.Fatalf("adaptive on a dark terminal is white with light text, got %s %s", theme.Name, paletteAt(0.5))
 	}
 	detectedDark = false
-	useTheme("adaptive")
+	if err := useTheme("adaptive"); err != nil {
+		t.Fatal(err)
+	}
 	if paletteAt(0.5) != "#000000" || !dark(theme.Text) {
 		t.Fatalf("adaptive on a light terminal is black with dark text, got %s", paletteAt(0.5))
 	}
-	useTheme("fire")
+	if err := useTheme("fire"); err != nil {
+		t.Fatal(err)
+	}
 	if !dark(theme.Text) || !strings.Contains(theme.Muted.Render("m"), "110;105;117") {
 		t.Fatal("body text follows the terminal under every theme, not the palette")
 	}
-	useTheme("white")
+	if err := useTheme("white"); err != nil {
+		t.Fatal(err)
+	}
 	if !light(theme.Text) {
 		t.Fatal("white is for a dark terminal whatever was detected")
 	}
-	useTheme("black")
+	if err := useTheme("black"); err != nil {
+		t.Fatal(err)
+	}
 	if !dark(theme.Text) {
 		t.Fatal("black is for a light terminal whatever was detected")
 	}
@@ -276,7 +291,10 @@ func TestThemesSwitchRememberAndRefuseUnknownNames(t *testing.T) {
 
 func TestFrameNeverWiderThanTheTerminal(t *testing.T) {
 	runtime, path := testRuntime(t)
-	settings, _ := config.Load(path)
+	settings, fixtureErr := config.Load(path)
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	m := newModel(runtime, settings, path)
 	m.thread = strings.Repeat("a long conversation title ", 8)
 	for _, width := range []int{40, 35, 24} {
@@ -307,7 +325,10 @@ func TestFrameNeverWiderThanTheTerminal(t *testing.T) {
 // nothing that was never on screen.
 func TestResizeRedrawsThisSessionsOutputOnly(t *testing.T) {
 	runtime, path := testRuntime(t)
-	settings, _ := config.Load(path)
+	settings, fixtureErr := config.Load(path)
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	m := newModel(runtime, settings, path)
 	next, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	m = next.(model)
@@ -317,8 +338,7 @@ func TestResizeRedrawsThisSessionsOutputOnly(t *testing.T) {
 	next, _ = m.Update(turnDone{app.AgentResponse{Message: strings.Repeat("a long answer ", 12)}})
 	m = next.(model)
 
-	next, cmd := m.Update(tea.WindowSizeMsg{Width: 40, Height: 30})
-	m = next.(model)
+	_, cmd := m.Update(tea.WindowSizeMsg{Width: 40, Height: 30})
 	out := printed(collect(cmd))
 	if !strings.Contains(out, "tonelab") || !strings.Contains(out, "› /theme") || !strings.Contains(out, "fire") || !strings.Contains(out, "a long answer") {
 		t.Fatalf("the banner, the command, its answer and the turn come back, got %q", out)
@@ -337,20 +357,30 @@ func TestResizeRedrawsThisSessionsOutputOnly(t *testing.T) {
 // since an empty value keeps the key and the key is never shown.
 func TestSettingsKeyOffRemovesTheKey(t *testing.T) {
 	runtime, path := testRuntime(t)
-	settings, _ := config.Load(path)
+	settings, fixtureErr := config.Load(path)
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	m := newModel(runtime, settings, path)
-	if before, _ := runtime.Settings.Get(); !before.APIKeySet {
+	if before, fixtureErr := runtime.Settings.Get(); fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	} else if !before.APIKeySet {
 		t.Fatal("the fixture starts with a key")
 	}
 	_, cmd := m.submit("/settings key off")
 	if out := printed(collect(cmd)); strings.Contains(out, "gsk_mine") {
 		t.Fatalf("the key is never echoed, got %q", out)
 	}
-	after, _ := runtime.Settings.Get()
+	after, fixtureErr := runtime.Settings.Get()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	if after.APIKeySet {
 		t.Fatal("the key is still set")
 	}
-	if saved, _ := config.Load(path); saved.LLM.APIKey != "" {
+	if saved, fixtureErr := config.Load(path); fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	} else if saved.LLM.APIKey != "" {
 		t.Fatalf("still on disk: %q", saved.LLM.APIKey)
 	}
 }

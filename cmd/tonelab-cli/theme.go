@@ -147,7 +147,9 @@ func prefsPath(configPath string) string {
 func loadTheme(configPath string) {
 	var prefs cliPrefs
 	if raw, err := os.ReadFile(prefsPath(configPath)); err == nil {
-		_ = json.Unmarshal(raw, &prefs)
+		if err := json.Unmarshal(raw, &prefs); err != nil {
+			prefs = cliPrefs{}
+		}
 	}
 	if prefs.Background == "light" || prefs.Background == "dark" {
 		background = prefs.Background
@@ -157,7 +159,7 @@ func loadTheme(configPath string) {
 		name = theme.Name
 	}
 	if useTheme(name) != nil {
-		_ = useTheme(palettes[0].Name)
+		theme = resolve(palettes[0])
 	}
 }
 
@@ -173,7 +175,10 @@ func saveTheme(configPath, name, bg string) error {
 	if err := setBackground(bg); err != nil {
 		return err
 	}
-	raw, _ := json.Marshal(cliPrefs{Theme: theme.Name, Background: background})
+	raw, err := json.Marshal(cliPrefs{Theme: theme.Name, Background: background})
+	if err != nil {
+		return err
+	}
 	return os.WriteFile(prefsPath(configPath), append(raw, '\n'), 0o600)
 }
 
@@ -208,15 +213,14 @@ func paletteAt(t float64) string {
 
 func mix(a, b string, f float64) string {
 	var ar, ag, ab, br, bg, bb int
-	fmt.Sscanf(a, "#%02x%02x%02x", &ar, &ag, &ab)
-	fmt.Sscanf(b, "#%02x%02x%02x", &br, &bg, &bb)
+	if _, err := fmt.Sscanf(a, "#%02x%02x%02x", &ar, &ag, &ab); err != nil {
+		return b
+	}
+	if _, err := fmt.Sscanf(b, "#%02x%02x%02x", &br, &bg, &bb); err != nil {
+		return a
+	}
 	lerp := func(x, y int) int { return int(float64(x) + (float64(y)-float64(x))*f) }
 	return fmt.Sprintf("#%02x%02x%02x", lerp(ar, br), lerp(ag, bg), lerp(ab, bb))
-}
-
-// rule is a horizontal line in the gradient, sized to the width.
-func rule(width int) string {
-	return gradient(strings.Repeat("─", max(width, 1)))
 }
 
 // renderThemes is the /theme listing: each name painted in its own look,

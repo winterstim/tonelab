@@ -41,18 +41,7 @@ func main() {
 	}
 	switch args[0] {
 	case "serve":
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		defer stop()
-		if *fixture != "" || *output != "" || !*scripts {
-			if !*demo {
-				fail(fmt.Errorf("demo options require -demo"))
-			}
-			if err := serveEvalDemo(ctx, *fixture, *output, *scripts, *readOnly); err != nil {
-				fail(err)
-			}
-			return
-		}
-		if err := mcpstdio.Serve(ctx, configPath, *dawName, *readOnly); err != nil && ctx.Err() == nil {
+		if err := serveCommand(configPath, *dawName, *fixture, *output, *demo, *scripts, *readOnly); err != nil {
 			fail(err)
 		}
 	case "install", "remove":
@@ -75,6 +64,22 @@ func main() {
 		usage()
 		os.Exit(2)
 	}
+}
+
+func serveCommand(configPath, dawName, fixture, output string, demo, scripts, readOnly bool) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if fixture != "" || output != "" || !scripts {
+		if !demo {
+			return fmt.Errorf("demo options require -demo")
+		}
+		return serveEvalDemo(ctx, fixture, output, scripts, readOnly)
+	}
+	err := mcpstdio.Serve(ctx, configPath, dawName, readOnly)
+	if ctx.Err() != nil {
+		return nil //nolint:nilerr // An interrupted stdio server exits without a command error.
+	}
+	return err
 }
 
 // report installs or removes, prints one line per host, and exits non-zero

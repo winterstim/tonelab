@@ -19,6 +19,7 @@ type Link interface {
 	Close() error
 }
 
+// ErrUnsupported means the platform has no MIDI implementation.
 var ErrUnsupported = errors.New("midi: virtual ports are not available on this platform yet")
 
 // Start and end of a system exclusive message. Everything between is

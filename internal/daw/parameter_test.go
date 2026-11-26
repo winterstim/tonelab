@@ -44,10 +44,16 @@ func TestParametersAreReportedByTheBackend(t *testing.T) {
 func TestParametersCannotBeMutatedByCallers(t *testing.T) {
 	client, _ := newFL(t)
 
-	first, _ := daw.ParametersOf(client)
+	first, fixtureErr := daw.ParametersOf(client)
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	first[0].Name = "tampered"
 
-	second, _ := daw.ParametersOf(client)
+	second, fixtureErr := daw.ParametersOf(client)
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	if second[0].Name == "tampered" {
 		t.Fatal("a caller mutated the backend's parameter list")
 	}

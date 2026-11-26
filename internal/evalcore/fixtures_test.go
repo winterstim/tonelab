@@ -22,7 +22,7 @@ func TestFixtureOracles(t *testing.T) {
 			t.Fatalf("%s: %v", split, err)
 		}
 		for _, path := range files {
-			file, err := os.Open(path)
+			file, err := os.Open(path) // #nosec G304 -- The path is created by the test or points to a repository fixture.
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -48,6 +48,9 @@ func TestFixtureOracles(t *testing.T) {
 							t.Fatal("empty turn")
 						}
 					}
+					if s.Tier != "regression" && s.Tier != "capability" {
+						t.Fatalf("invalid tier %q", s.Tier)
+					}
 					checkOracle(t, root, s)
 					if s.AfterClarify != nil {
 						if !s.Expect.Clarify || strings.TrimSpace(s.ClarifyReply) == "" {
@@ -61,7 +64,9 @@ func TestFixtureOracles(t *testing.T) {
 			if err := scan.Err(); err != nil {
 				t.Error(err)
 			}
-			file.Close()
+			if err := file.Close(); err != nil {
+				t.Error(err)
+			}
 		}
 	}
 }
@@ -120,28 +125,31 @@ func checkOracle(t *testing.T, root string, s Scenario) {
 				break
 			}
 		}
-		if c.Param == "playing" && c.Track == "Transport" {
+		tail, send := strings.CutPrefix(c.Param, "send:")
+		pluginName, plugin := strings.CutPrefix(c.Param, "fx:")
+		switch {
+		case c.Param == "playing" && c.Track == "Transport":
 			if value == true {
 				err = fake.Play()
 			} else {
 				err = fake.Stop()
 			}
-		} else if tail, ok := strings.CutPrefix(c.Param, "send:"); ok {
+		case send:
 			for i, tr := range session.Tracks {
 				if tr.Name == tail {
 					err = fake.SetTrackSendVolume(track, i+1, value.(float64))
 					break
 				}
 			}
-		} else if tail, ok := strings.CutPrefix(c.Param, "fx:"); ok && track > 0 {
+		case plugin && track > 0:
 			for i, p := range session.Tracks[track-1].Plugins {
 				for j, v := range p.Params {
-					if p.Name+":"+v.Name == tail {
+					if p.Name+":"+v.Name == pluginName {
 						err = fake.SetFXParam(track, i+1, j+1, value.(float64))
 					}
 				}
 			}
-		} else {
+		default:
 			err = fake.SetParam(track, c.Param, value)
 		}
 		if err != nil {

@@ -18,18 +18,27 @@ type settingField struct {
 }
 
 var settingFields = []settingField{
-	{name: "url", help: "model endpoint, OpenAI-compatible",
+	{
+		name: "url", help: "model endpoint, OpenAI-compatible",
 		get: func(s app.Settings) string { return s.BaseURL },
-		set: func(s *app.Settings, v string) error { s.BaseURL = v; return nil }},
-	{name: "model", help: "model name at that endpoint",
+		set: func(s *app.Settings, v string) error { s.BaseURL = v; return nil },
+	},
+	{
+		name: "model", help: "model name at that endpoint",
 		get: func(s app.Settings) string { return s.Model },
-		set: func(s *app.Settings, v string) error { s.Model = v; return nil }},
-	{name: "key", help: "api key for the endpoint; off removes it", secret: true,
-		get: func(s app.Settings) string { return setOrNot(s.APIKeySet) }},
-	{name: "preview", help: "propose every command before running it, on or off",
+		set: func(s *app.Settings, v string) error { s.Model = v; return nil },
+	},
+	{
+		name: "key", help: "api key for the endpoint; off removes it", secret: true,
+		get: func(s app.Settings) string { return setOrNot(s.APIKeySet) },
+	},
+	{
+		name: "preview", help: "propose every command before running it, on or off",
 		get: func(s app.Settings) string { return onOff(s.PreviewByDefault) },
-		set: func(s *app.Settings, v string) error { return setBool(&s.PreviewByDefault, v) }},
-	{name: "search", help: "web search provider, or off",
+		set: func(s *app.Settings, v string) error { return setBool(&s.PreviewByDefault, v) },
+	},
+	{
+		name: "search", help: "web search provider, or off",
 		get: func(s app.Settings) string { return orOff(s.SearchProvider) },
 		set: func(s *app.Settings, v string) error {
 			if v == "off" {
@@ -37,12 +46,17 @@ var settingFields = []settingField{
 			}
 			s.SearchProvider = v
 			return nil
-		}},
-	{name: "search_url", help: "the search provider's address, for a local one",
+		},
+	},
+	{
+		name: "search_url", help: "the search provider's address, for a local one",
 		get: func(s app.Settings) string { return s.SearchURL },
-		set: func(s *app.Settings, v string) error { s.SearchURL = v; return nil }},
-	{name: "search_key", help: "api key for the search provider; off removes it and turns search off", secret: true,
-		get: func(s app.Settings) string { return setOrNot(s.SearchKeySet) }},
+		set: func(s *app.Settings, v string) error { s.SearchURL = v; return nil },
+	},
+	{
+		name: "search_key", help: "api key for the search provider; off removes it and turns search off", secret: true,
+		get: func(s app.Settings) string { return setOrNot(s.SearchKeySet) },
+	},
 }
 
 func setOrNot(set bool) string {
@@ -134,7 +148,10 @@ func applySetting(runtime *app.Runtime, name, value string) string {
 	if !found {
 		return theme.Error.Render("no setting called " + name + "; /settings lists them")
 	}
-	result, _ := runtime.Settings.Save(current, apiKey, searchKey)
+	result, err := runtime.Settings.Save(current, apiKey, searchKey)
+	if err != nil {
+		return theme.Error.Render(err.Error())
+	}
 	if result.Error != nil {
 		return theme.Error.Render(result.Error.Message)
 	}

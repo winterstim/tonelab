@@ -38,7 +38,6 @@ type fakeFL struct {
 	sent       []string
 	tick       time.Duration
 	closed     bool
-	pending    []func()
 	undo       []func()
 }
 
@@ -107,12 +106,6 @@ func (f *fakeFL) Close() error {
 	return nil
 }
 
-func (f *fakeFL) requests() []string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return append([]string(nil), f.sent...)
-}
-
 func (f *fakeFL) Send(message []byte) error {
 	if message[0] != midi.SysExStart || message[1] != 0x7D || message[len(message)-1] != midi.SysExEnd {
 		return nil
@@ -124,14 +117,17 @@ func (f *fakeFL) Send(message []byte) error {
 	}
 	var request map[string]any
 	if err := json.Unmarshal(message[2:len(message)-1], &request); err != nil {
-		return nil
+		return err
 	}
 	f.mu.Lock()
 	f.sent = append(f.sent, request["op"].(string))
 	body := f.handle(request)
 	f.mu.Unlock()
 	body["id"] = request["id"]
-	out := daw.MustASCII(nil, body)
+	out, err := daw.ASCIIForTest(body)
+	if err != nil {
+		return err
+	}
 	go func() {
 		time.Sleep(time.Millisecond)
 		f.mu.Lock()
@@ -290,7 +286,11 @@ func newFL(t *testing.T) (*daw.FLStudio, *fakeFL) {
 	t.Helper()
 	fake := newFakeFL()
 	fl := daw.NewFLStudio(fake)
-	t.Cleanup(func() { fl.Close() })
+	t.Cleanup(func() {
+		if err := fl.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	return fl, fake
 }
 
@@ -444,7 +444,9 @@ func TestFLStudioSpeaksASCIIOnly(t *testing.T) {
 	if err != nil || tracks[1].Name != "Größe" {
 		t.Fatalf("a non-ASCII name must survive the seven-bit channel, got %v, %v", tracks, err)
 	}
-	if !strings.Contains(string(daw.MustASCII(t, map[string]any{"name": "Größe"})), "\\u00f6") {
+	if encoded, err := daw.ASCIIForTest(map[string]any{"name": "Größe"}); err != nil {
+		t.Fatal(err)
+	} else if !strings.Contains(string(encoded), "\\u00f6") {
 		t.Fatal("runes above 127 must be escaped")
 	}
 }
@@ -504,7 +506,7 @@ func TestSendAndPluginJournalContract(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			tools := agent.NewTools(backend)
 			owner, other := new(agent.UndoSession), new(agent.UndoSession)
-			base := owner.Context(context.Background())
+			base := owner.Context(t.Context())
 			group := agent.ScriptWrites(base, "script")
 			call := func(ctx context.Context, name, args string) agent.Result {
 				t.Helper()
@@ -520,7 +522,7 @@ func TestSendAndPluginJournalContract(t *testing.T) {
 			beforeFX := call(base, "get_fx_param", fx).Value
 			call(group, "set_send_level", `{"track_id":1,"destination":2,"db":-6}`)
 			call(group, "set_fx_param", `{"track_id":1,"fx_id":1,"param_id":1,"value":0.19}`)
-			if r := tools.CallContext(other.Context(context.Background()), "undo", json.RawMessage("{}")); r.Error == nil {
+			if r := tools.CallContext(other.Context(t.Context()), "undo", json.RawMessage("{}")); r.Error == nil {
 				t.Fatal("other session could undo")
 			}
 			if got := call(base, "undo", "{}").Value.(map[string]any)["confirmed"]; got != true {

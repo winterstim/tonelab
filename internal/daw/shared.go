@@ -92,5 +92,7 @@ func numericPrefix(token string) bool {
 	return err == nil
 }
 
-var switchWords = map[string]bool{"on": true, "off": true, "normal": true, "bypassed": true, "bypass": true,
-	"yes": true, "no": true, "true": true, "false": true, "enabled": true, "disabled": true}
+var switchWords = map[string]bool{
+	"on": true, "off": true, "normal": true, "bypassed": true, "bypass": true,
+	"yes": true, "no": true, "true": true, "false": true, "enabled": true, "disabled": true,
+}

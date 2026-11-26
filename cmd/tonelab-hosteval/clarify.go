@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 
@@ -24,7 +25,7 @@ func loadClarifications(root string) (map[string]clarification, error) {
 	}
 	out := map[string]clarification{}
 	for _, path := range paths {
-		file, err := os.Open(path)
+		file, err := os.Open(path) // #nosec G304 -- Scenarios supply paths under the local fixture directory.
 		if err != nil {
 			return nil, err
 		}
@@ -38,13 +39,11 @@ func loadClarifications(root string) (map[string]clarification, error) {
 				continue
 			}
 			if err = json.Unmarshal(scan.Bytes(), &row); err != nil {
-				file.Close()
-				return nil, err
+				return nil, errors.Join(err, file.Close())
 			}
 			out[row.ID] = row.clarification
 		}
-		err = scan.Err()
-		file.Close()
+		err = errors.Join(scan.Err(), file.Close())
 		if err != nil {
 			return nil, err
 		}
@@ -55,7 +54,10 @@ func loadClarifications(root string) (map[string]clarification, error) {
 func madeMutation(calls []evalfixture.DemoCall) bool {
 	for _, call := range calls {
 		if call.Step.Tool == "run_script" {
-			data, _ := json.Marshal(call.Result.Value)
+			data, err := json.Marshal(call.Result.Value)
+			if err != nil {
+				return true // A clarification run requires affirmative proof of no mutation.
+			}
 			for _, step := range evalcore.ScriptSteps(data) {
 				if mutationNames[step.Tool] {
 					return true

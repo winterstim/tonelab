@@ -85,10 +85,10 @@ func New(t *testing.T, turns ...Turn) *Server {
 	return server
 }
 
-// URL is the base a client should be pointed at, matching how a real endpoint
+// BaseURL is the base a client should be pointed at, matching how a real endpoint
 // is configured.
 func (s *Server) BaseURL() string {
-	return s.Server.URL + "/v1"
+	return s.URL + "/v1"
 }
 
 // Requests returns what the client actually sent.
@@ -103,7 +103,10 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	defer s.mu.Unlock()
 
 	var decoded Request
-	_ = json.NewDecoder(r.Body).Decode(&decoded)
+	if err := json.NewDecoder(r.Body).Decode(&decoded); err != nil {
+		http.Error(w, "invalid test request", http.StatusBadRequest)
+		return
+	}
 	s.requests = append(s.requests, decoded)
 
 	if len(s.turns) == 0 {
@@ -119,12 +122,12 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 
 	if turn.Status != 0 {
 		w.WriteHeader(turn.Status)
-		w.Write([]byte(turn.Body))
+		w.Write([]byte(turn.Body)) //nolint:errcheck,gosec // Cancellation tests may close the response before the scripted reply.
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	w.Write([]byte(completion(turn)))
+	w.Write([]byte(completion(turn))) //nolint:errcheck,gosec // Cancellation tests may close the response before the scripted reply.
 }
 
 // completion builds the response body by hand rather than from Go structs, so
@@ -173,6 +176,9 @@ func completion(turn Turn) string {
 	if turn.Usage != nil {
 		bodyMap["usage"] = turn.Usage
 	}
-	body, _ := json.Marshal(bodyMap)
+	body, err := json.Marshal(bodyMap)
+	if err != nil {
+		panic(err) // An invalid fixture cannot be served as a scripted completion.
+	}
 	return string(body)
 }

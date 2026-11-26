@@ -8,6 +8,7 @@ import (
 	"strings"
 )
 
+// Trace records the arguments and outcome of a tool invocation.
 type Trace struct {
 	Tool      string `json:"tool"`
 	Arguments string `json:"arguments"`
@@ -15,6 +16,7 @@ type Trace struct {
 	Failed    bool   `json:"failed"`
 }
 
+// FailureReport pairs a failing scenario with the evidence needed to replay it.
 type FailureReport struct {
 	Scenario Scenario
 	Reasons  []string
@@ -22,6 +24,7 @@ type FailureReport struct {
 	Calls    any
 }
 
+// WriteFailures writes one JSONL record for each failed scenario.
 func WriteFailures(output string, failures []FailureReport) error {
 	var b strings.Builder
 	b.WriteString("# Scenario failures\n")
@@ -45,5 +48,5 @@ func WriteFailures(output string, failures []FailureReport) error {
 		}
 		fmt.Fprintf(&b, "\n**Tool calls**\n\n    %s\n", strings.ReplaceAll(string(data), "\n", "\n    "))
 	}
-	return os.WriteFile(strings.TrimSuffix(output, filepath.Ext(output))+".failures.md", []byte(b.String()), 0600)
+	return os.WriteFile(strings.TrimSuffix(output, filepath.Ext(output))+".failures.md", []byte(b.String()), 0o600)
 }

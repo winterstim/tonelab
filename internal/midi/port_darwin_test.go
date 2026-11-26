@@ -15,7 +15,11 @@ func TestPortReceivesLongSysexWhole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer port.Close()
+	defer func() {
+		if err := port.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 
 	body := bytes.Repeat([]byte("0123456789"), 60)
 	message := append(append([]byte{SysExStart, 0x7D}, body...), SysExEnd)
@@ -38,7 +42,11 @@ func TestPortSendReachesAListener(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer port.Close()
+	defer func() {
+		if err := port.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	listener, err := port.loopListen()
 	if err != nil {
 		t.Fatal(err)
@@ -64,7 +72,11 @@ func TestVirtualPortRetainsEndpointIDsAfterReopen(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer port.Close()
+		defer func() {
+			if err := port.Close(); err != nil {
+				t.Error(err)
+			}
+		}()
 		ids, err := port.endpointIDs()
 		if err != nil {
 			t.Fatal(err)

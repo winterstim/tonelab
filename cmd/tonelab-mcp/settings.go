@@ -27,15 +27,19 @@ type field struct {
 var fields = []field{
 	// Search is set with what the provider needs in one go, since a
 	// provider saved without its key or address is saved as off.
-	{name: "search", help: "brave (asks for its key), searxng <url>, or off",
-		get: func(s app.Settings) string { return orOff(s.SearchProvider) }},
-	{name: "search_key", help: "the search provider's key; off removes it and turns search off", secret: true,
+	{
+		name: "search", help: "brave (asks for its key), searxng <url>, or off",
+		get: func(s app.Settings) string { return orOff(s.SearchProvider) },
+	},
+	{
+		name: "search_key", help: "the search provider's key; off removes it and turns search off", secret: true,
 		get: func(s app.Settings) string {
 			if s.SearchKeySet {
 				return "set"
 			}
 			return "not set"
-		}},
+		},
+	},
 }
 
 func settingNames() string {

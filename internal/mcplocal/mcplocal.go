@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -47,13 +48,14 @@ type Holder struct {
 	PID   int  `json:"pid"`
 }
 
+// ErrNoHolder means no reachable process has published itself as the DAW holder.
 var ErrNoHolder = errors.New("mcplocal: nothing holds the DAW")
 
 // Hold publishes server as the DAW's holder until stop is called. release
 // is called when another process needs the DAW, and must have let the DAW
 // go when it returns; nil means this holder never lets go.
 func Hold(server *mcp.Server, dir string, release func()) (stop func(), err error) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	listener, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, err
 	}
@@ -91,18 +93,25 @@ func Hold(server *mcp.Server, dir string, release func()) (stop func(), err erro
 		Handler:           http.NewCrossOriginProtection().Handler(authorized(holder.Token, mux)),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-	go httpServer.Serve(listener)
-
-	body, _ := json.Marshal(holder)
+	body, err := json.Marshal(holder)
+	if err != nil {
+		return nil, errors.Join(err, listener.Close())
+	}
+	go func() {
+		if err := httpServer.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Printf("mcplocal: serve holder: %v", err)
+		}
+	}()
 	if err := config.WritePrivate(filepath.Join(dir, fileName), body); err != nil {
-		httpServer.Close()
-		return nil, err
+		return nil, errors.Join(err, httpServer.Close())
 	}
 	return func() {
 		remove(dir, holder.Token)
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
-		httpServer.Shutdown(ctx)
+		if err := httpServer.Shutdown(ctx); err != nil {
+			log.Printf("mcplocal: stop holder: %v", errors.Join(err, httpServer.Close()))
+		}
 	}, nil
 }
 
@@ -122,7 +131,7 @@ func authorized(token string, next http.Handler) http.Handler {
 // Find reads who holds the DAW. A file left by a process that died is
 // found here too; Dial is what tells.
 func Find(dir string) (Holder, error) {
-	body, err := os.ReadFile(filepath.Join(dir, fileName))
+	body, err := os.ReadFile(filepath.Join(dir, fileName)) // #nosec G304 -- The holder identifier is read from the local configuration directory.
 	if errors.Is(err, os.ErrNotExist) {
 		return Holder{}, ErrNoHolder
 	}
@@ -153,7 +162,7 @@ func Dial(ctx context.Context, dir string, client *mcp.Client) (*mcp.ClientSessi
 	}, nil)
 	if err != nil {
 		remove(dir, holder.Token)
-		return nil, Holder{}, fmt.Errorf("%w: the holder did not answer: %v", ErrNoHolder, err)
+		return nil, Holder{}, fmt.Errorf("%w: the holder did not answer: %w", ErrNoHolder, err)
 	}
 	return session, holder, nil
 }
@@ -183,7 +192,7 @@ func Release(ctx context.Context, dir string) error {
 		remove(dir, holder.Token)
 		return nil
 	}
-	response.Body.Close()
+	response.Body.Close() //nolint:errcheck,gosec // The release response is bodyless.
 	if response.StatusCode != http.StatusNoContent {
 		return fmt.Errorf("mcplocal: the holder refused to let go: %s", response.Status)
 	}
@@ -195,7 +204,9 @@ func Release(ctx context.Context, dir string) error {
 func remove(dir, token string) {
 	path := filepath.Join(dir, fileName)
 	if holder, err := Find(dir); err == nil && holder.Token == token {
-		os.Remove(path)
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			log.Printf("mcplocal: remove holder record: %v", err)
+		}
 	}
 }
 

@@ -93,7 +93,6 @@ func TestSendCommandPassesTheTextThrough(t *testing.T) {
 	service := NewAgentService(brain, nil, &stubLiveness{}, nil, "")
 
 	response, err := service.SendCommand("turn track 2 down")
-
 	if err != nil {
 		t.Fatalf("a domain call must not return a Go error: %v", err)
 	}
@@ -114,7 +113,6 @@ func TestAgentFailuresAreNotGoErrors(t *testing.T) {
 	service := NewAgentService(brain, nil, &stubLiveness{}, nil, "")
 
 	response, err := service.SendCommand("add reverb")
-
 	if err != nil {
 		t.Fatalf("a domain failure must not surface as a Go error: %v", err)
 	}
@@ -129,7 +127,6 @@ func TestEmptyCommandIsRejectedWithoutCallingTheAgent(t *testing.T) {
 	service := NewAgentService(brain, nil, &stubLiveness{}, nil, "")
 
 	response, err := service.SendCommand("   ")
-
 	if err != nil {
 		t.Fatalf("unexpected Go error: %v", err)
 	}
@@ -163,7 +160,6 @@ func TestDAWStatusAsksWhenItHasNotHeardRecently(t *testing.T) {
 			service := NewAgentService(&stubBrain{}, nil, observer, nil, "")
 
 			status, err := service.GetDAWStatus()
-
 			if err != nil {
 				t.Fatalf("unexpected Go error: %v", err)
 			}
@@ -185,7 +181,6 @@ func TestDAWStatusIsFalseWithoutALivenessSource(t *testing.T) {
 	service := NewAgentService(&stubBrain{}, nil, nil, nil, "")
 
 	status, err := service.GetDAWStatus()
-
 	if err != nil {
 		t.Fatalf("unexpected Go error: %v", err)
 	}
@@ -228,7 +223,6 @@ func TestUndoDoesNotGoThroughTheAgent(t *testing.T) {
 	service := NewAgentService(brain, nil, &stubLiveness{}, daw, "")
 
 	response, err := service.Undo()
-
 	if err != nil {
 		t.Fatalf("unexpected Go error: %v", err)
 	}
@@ -249,7 +243,6 @@ func TestUndoOnABackendWithoutItIsReported(t *testing.T) {
 	service := NewAgentService(&stubBrain{}, nil, &stubLiveness{}, nil, "")
 
 	response, err := service.Undo()
-
 	if err != nil {
 		t.Fatalf("unexpected Go error: %v", err)
 	}
@@ -305,9 +298,16 @@ func TestAPlanIsAppliedOnlyOnce(t *testing.T) {
 	planner := &stubPlanner{plan: []PlannedCall{{Tool: "set_param", Arguments: `{}`}}}
 	service := NewAgentService(&stubBrain{}, planner, &stubLiveness{}, nil, "")
 
-	service.PreviewCommand("anything")
-	service.ApplyPlan()
-	second, _ := service.ApplyPlan()
+	if _, err := service.PreviewCommand("anything"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.ApplyPlan(); err != nil {
+		t.Fatal(err)
+	}
+	second, fixtureErr := service.ApplyPlan()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 
 	if second.Error == nil || second.Error.Code != "nothing_to_apply" {
 		t.Fatalf("expected the second apply to refuse, got %+v", second.Error)
@@ -320,7 +320,6 @@ func TestApplyingNothingRefuses(t *testing.T) {
 	service := NewAgentService(&stubBrain{}, &stubPlanner{}, &stubLiveness{}, nil, "")
 
 	response, err := service.ApplyPlan()
-
 	if err != nil {
 		t.Fatalf("unexpected Go error: %v", err)
 	}
@@ -335,18 +334,16 @@ func TestStopEndsTheTurnInFlight(t *testing.T) {
 	brain := &stubBrain{block: make(chan struct{}), response: AgentResponse{Message: "Stopped."}}
 	service := NewAgentService(brain, nil, &stubLiveness{}, nil, "")
 
-	done := make(chan struct{})
+	done := make(chan error, 1)
 	go func() {
-		service.SendCommand("something slow")
-		close(done)
+		_, err := service.SendCommand("something slow")
+		done <- err
 	}()
 
 	// Wait until the turn is actually running, or Stop would find nothing.
 	deadline := time.Now().Add(time.Second)
-	for {
-		if brain.seen() != "" {
-			break
-		}
+	for brain.seen() == "" {
+
 		if time.Now().After(deadline) {
 			t.Fatal("the turn never started")
 		}
@@ -359,7 +356,10 @@ func TestStopEndsTheTurnInFlight(t *testing.T) {
 	close(brain.block)
 
 	select {
-	case <-done:
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
 	case <-time.After(time.Second):
 		t.Fatal("the turn did not finish after being stopped")
 	}
@@ -373,7 +373,6 @@ func TestStopWithNothingRunning(t *testing.T) {
 	service := NewAgentService(&stubBrain{}, nil, &stubLiveness{}, nil, "")
 
 	response, err := service.Stop()
-
 	if err != nil {
 		t.Fatalf("unexpected Go error: %v", err)
 	}

@@ -136,6 +136,7 @@ type Port struct {
 	closed bool
 }
 
+// Open connects the requested CoreMIDI input and output endpoints.
 func Open(name string) (*Port, error) {
 	p := &Port{in: make(chan []byte, 64)}
 	p.handle = cgo.NewHandle(p)
@@ -159,6 +160,7 @@ func Open(name string) (*Port, error) {
 	return p, nil
 }
 
+// Send writes one MIDI message to the configured CoreMIDI output.
 func (p *Port) Send(message []byte) error {
 	if len(message) == 0 {
 		return nil
@@ -169,8 +171,10 @@ func (p *Port) Send(message []byte) error {
 	return nil
 }
 
+// Messages returns the inbound message stream, closed when the port shuts down.
 func (p *Port) Messages() <-chan []byte { return p.in }
 
+// Close releases the CoreMIDI endpoints and closes the receive stream.
 func (p *Port) Close() error {
 	p.mu.Lock()
 	if p.closed {

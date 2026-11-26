@@ -20,6 +20,7 @@ import (
 	"time"
 )
 
+// Hit contains a search result and the source URL for attribution.
 type Hit struct {
 	Title   string `json:"title"`
 	URL     string `json:"url"`
@@ -38,6 +39,7 @@ func clean(text string) string {
 
 var tags = regexp.MustCompile(`<[^>]*>`)
 
+// Provider is the search backend consumed by the agent tools.
 type Provider interface {
 	Search(ctx context.Context, query string, limit int) ([]Hit, error)
 }
@@ -51,11 +53,13 @@ type Config struct {
 }
 
 var (
-	// Covers 403 as well as 401: a local instance answers 403 when its json
+	// ErrUnauthorized covers 403 as well as 401. A local instance answers 403 when its JSON
 	// output is switched off, which is a setup problem and not a key one.
 	ErrUnauthorized = errors.New("search: the provider refused the request")
-	ErrRateLimited  = errors.New("search: the provider is rate limiting")
-	ErrUnavailable  = errors.New("search: the provider is unavailable")
+	// ErrRateLimited means the search backend asked the client to slow down.
+	ErrRateLimited = errors.New("search: the provider is rate limiting")
+	// ErrUnavailable indicates that the search backend could not serve the request.
+	ErrUnavailable = errors.New("search: the provider is unavailable")
 )
 
 // RateLimited carries the wait the provider asked for, when it said.
@@ -63,7 +67,9 @@ type RateLimited struct {
 	RetryAfter time.Duration
 }
 
-func (r RateLimited) Error() string        { return ErrRateLimited.Error() }
+func (r RateLimited) Error() string { return ErrRateLimited.Error() }
+
+// Is matches the rate-limit sentinel while preserving the retry delay.
 func (r RateLimited) Is(target error) bool { return target == ErrRateLimited }
 
 const requestTimeout = 15 * time.Second
@@ -113,14 +119,14 @@ func fetch(ctx context.Context, endpoint string, headers map[string]string) ([]b
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
 		log.Printf("[search] %s: %v", endpoint, err)
-		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	defer response.Body.Close()
 	// Log one line per request.
 	log.Printf("[search] %s -> HTTP %d", endpoint, response.StatusCode)
 	body, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	switch {
 	case response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden:

@@ -85,15 +85,18 @@ func (t *Tools) undoRecorded(ctx context.Context) (Result, bool) {
 }
 
 // UndoSession owns the journal for one MCP connection.
-type UndoSession struct{ journal undoJournal }
-type undoSessionKey struct{}
-type scriptKey struct{}
+type (
+	UndoSession    struct{ journal undoJournal }
+	undoSessionKey struct{}
+	scriptKey      struct{}
+)
 
 // ScriptWrites links consecutive writes carrying the same host script ID.
 func ScriptWrites(ctx context.Context, id string) context.Context {
 	return context.WithValue(ctx, scriptKey{}, id)
 }
 
+// Context scopes subsequent writes and undos to this session.
 func (s *UndoSession) Context(ctx context.Context) context.Context {
 	return context.WithValue(ctx, undoSessionKey{}, s)
 }
@@ -136,6 +139,7 @@ func (t *Tools) WriteFX(ctx context.Context, track, fx, param int, name string, 
 // WriteGroup lets a serialized caller reuse one journal group across calls.
 type WriteGroup struct{ group undoGroup }
 
+// Context adds this write group to the caller's context.
 func (g *WriteGroup) Context(ctx context.Context) context.Context {
 	return context.WithValue(ctx, journalKey{}, &g.group)
 }

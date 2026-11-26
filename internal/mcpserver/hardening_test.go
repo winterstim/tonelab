@@ -18,7 +18,7 @@ func TestReadOnlyAndPage(t *testing.T) {
 	fake := dawtest.NewFake()
 	before := fake.Snapshot()
 	client := connect(t, agent.NewTools(fake), mcpserver.Options{ReadOnly: true})
-	ctx := context.Background()
+	ctx := t.Context()
 	listed, err := client.ListTools(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -38,7 +38,10 @@ func TestReadOnlyAndPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, _ := json.Marshal(out.StructuredContent)
+	data, fixtureErr := json.Marshal(out.StructuredContent)
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	var page struct {
 		Value struct {
 			Items []any
@@ -62,7 +65,7 @@ func TestScriptCancellationRollsBack(t *testing.T) {
 	fake := dawtest.NewFake()
 	tools := agent.NewTools(fake)
 	before := fake.Snapshot()
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	var steps int
 	ctx = agent.WithScriptProgress(ctx, func(i int, _ string) { steps = i; cancel() })
@@ -73,7 +76,7 @@ func TestScriptCancellationRollsBack(t *testing.T) {
 }
 
 func TestEveryToolProducesSchemaValidOutput(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	client := connect(t, agent.NewTools(dawtest.NewFake()), mcpserver.Options{Status: func() mcpserver.Status { return mcpserver.Status{Connected: true} }})
 	listed, err := client.ListTools(ctx, nil)
 	if err != nil {
@@ -93,7 +96,10 @@ func TestEveryToolProducesSchemaValidOutput(t *testing.T) {
 	}
 	for _, tool := range listed.Tools {
 		t.Run(tool.Name, func(t *testing.T) {
-			data, _ := json.Marshal(tool.OutputSchema)
+			data, fixtureErr := json.Marshal(tool.OutputSchema)
+			if fixtureErr != nil {
+				t.Fatal(fixtureErr)
+			}
 			var schema jsonschema.Schema
 			if err := json.Unmarshal(data, &schema); err != nil || schema.Type != "object" {
 				t.Fatalf("schema: %s, %v", data, err)
@@ -121,13 +127,17 @@ func TestEveryToolProducesSchemaValidOutput(t *testing.T) {
 }
 
 func TestProtocolScriptProgress(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	serverSide, clientSide := mcp.NewInMemoryTransports()
 	server, err := mcpserver.New(agent.NewTools(dawtest.NewFake()), mcpserver.Options{}).Connect(ctx, serverSide, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer server.Close()
+	defer func() {
+		if err := server.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	notifications := make(chan float64, 2)
 	cli := mcp.NewClient(&mcp.Implementation{Name: "progress"}, &mcp.ClientOptions{
 		ProgressNotificationHandler: func(_ context.Context, r *mcp.ProgressNotificationClientRequest) {
@@ -140,7 +150,11 @@ func TestProtocolScriptProgress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer session.Close()
+	defer func() {
+		if err := session.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	params := &mcp.CallToolParams{Name: "run_script", Arguments: map[string]any{"script": "daw.listTracks();daw.listTracks();"}}
 	params.SetProgressToken("script-test")
 	if result, err := session.CallTool(ctx, params); err != nil || result.IsError {
@@ -161,7 +175,7 @@ func TestProtocolScriptProgress(t *testing.T) {
 func TestScriptToolFailureRollsBackEvenWhenCaught(t *testing.T) {
 	fake := dawtest.NewFake()
 	before := fake.Snapshot()
-	result := agent.NewTools(fake).RunScript(context.Background(), json.RawMessage(`{"script":"daw.setParam({track_id:1,param_name:'volume',value:0.23}); try { daw.getParam({track_id:999,param_name:'pan'}); } catch(e) {}"}`))
+	result := agent.NewTools(fake).RunScript(t.Context(), json.RawMessage(`{"script":"daw.setParam({track_id:1,param_name:'volume',value:0.23}); try { daw.getParam({track_id:999,param_name:'pan'}); } catch(e) {}"}`))
 	if result.Error == nil || !reflect.DeepEqual(before, fake.Snapshot()) {
 		t.Fatalf("result: %+v", result)
 	}

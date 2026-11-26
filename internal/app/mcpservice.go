@@ -18,6 +18,7 @@ type MCPService struct {
 	env    mcpinstall.Env
 }
 
+// NewMCPService binds installation and removal to the supplied host environment.
 func NewMCPService(command string, env mcpinstall.Env) *MCPService {
 	return &MCPService{server: mcpinstall.Server{Command: command, Args: []string{"mcp"}}, env: env}
 }

@@ -24,8 +24,10 @@ const (
 )
 
 var (
+	// ErrUnreadablePage means the response contained too little readable page text.
 	ErrUnreadablePage = errors.New("search: the page is not readable text")
-	ErrBadURL         = errors.New("search: only public http and https pages can be read")
+	// ErrBadURL indicates a URL that is invalid or outside the allowed network scope.
+	ErrBadURL = errors.New("search: only public http and https pages can be read")
 )
 
 // ReadPage downloads one page and returns its readable text, bounded to
@@ -47,7 +49,7 @@ func ReadPage(ctx context.Context, address string, limit int) (string, error) {
 	response, err := pageClient.Do(request)
 	if err != nil {
 		log.Printf("[search] page %s: %v", address, err)
-		return "", fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return "", fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	defer response.Body.Close()
 	log.Printf("[search] page %s -> HTTP %d", address, response.StatusCode)
@@ -60,7 +62,7 @@ func ReadPage(ctx context.Context, address string, limit int) (string, error) {
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, pageMaxBytes))
 	if err != nil {
-		return "", fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return "", fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	text := string(body)
 	if strings.HasPrefix(kind, "text/html") {

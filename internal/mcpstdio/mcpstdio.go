@@ -46,7 +46,7 @@ func Serve(ctx context.Context, configPath, dawName string, readOnly ...bool) er
 				destination := target.(progressTarget)
 				notification := *req.Params
 				notification.ProgressToken = destination.token
-				_ = destination.session.NotifyProgress(ctx, &notification)
+				_ = destination.session.NotifyProgress(ctx, &notification) //nolint:errcheck // Progress is advisory and the final response is forwarded independently.
 			}
 		},
 	})
@@ -176,7 +176,9 @@ func (b *bridge) release(h *held) {
 	if b.held != h {
 		return
 	}
-	h.session.Close()
+	if err := h.session.Close(); err != nil {
+		log.Printf("[tonelab] close MCP session: %v", err)
+	}
 	h.runtime.Close()
 	b.held, b.session = nil, nil
 	b.released = time.Now()
@@ -191,7 +193,9 @@ func (b *bridge) drop(session *mcp.ClientSession) {
 	defer b.mu.Unlock()
 	if b.session == session {
 		if b.held == nil || b.held.session != session {
-			session.Close()
+			if err := session.Close(); err != nil {
+				log.Printf("[tonelab] close MCP session: %v", err)
+			}
 		}
 		b.session = nil
 	}
@@ -203,11 +207,15 @@ func (b *bridge) close() {
 	b.held, b.session = nil, nil
 	b.mu.Unlock()
 	if session != nil && (h == nil || h.session != session) {
-		session.Close()
+		if err := session.Close(); err != nil {
+			log.Printf("[tonelab] close MCP session: %v", err)
+		}
 	}
 	if h != nil {
 		h.stop()
-		h.session.Close()
+		if err := h.session.Close(); err != nil {
+			log.Printf("[tonelab] close MCP session: %v", err)
+		}
 		h.runtime.Close()
 	}
 }
@@ -267,19 +275,23 @@ func (b *bridge) forwardTool(tool *mcp.Tool) mcp.ToolHandler {
 			defer b.progress.Delete(id)
 			params.SetProgressToken(id)
 		}
-		for attempt := 0; ; attempt++ {
-			session, err := b.backend(ctx)
-			if err != nil {
-				return failure("daw_unavailable", err.Error()), nil
-			}
-			result, err := session.CallTool(ctx, params)
-			if err == nil || answered(err) {
-				return result, err
-			}
-			b.drop(session)
-			if attempt > 0 || (tool.Name == "undo" || tool.Name == "run_script") || !(repeatable || notSent(err)) || ctx.Err() != nil {
-				return failure("daw_moved", fmt.Sprintf("The connection to the DAW changed during the call, so whether %s ran is not known. Check the value before calling again.", tool.Name)), nil
-			}
+		return b.callBackendTool(ctx, params, repeatable)
+	}
+}
+
+func (b *bridge) callBackendTool(ctx context.Context, params *mcp.CallToolParams, repeatable bool) (*mcp.CallToolResult, error) {
+	for attempt := 0; ; attempt++ {
+		session, err := b.backend(ctx)
+		if err != nil {
+			return failure("daw_unavailable", err.Error()), nil
+		}
+		result, err := session.CallTool(ctx, params)
+		if err == nil || answered(err) {
+			return result, err
+		}
+		b.drop(session)
+		if attempt > 0 || (params.Name == "undo" || params.Name == "run_script") || (!repeatable && !notSent(err)) || ctx.Err() != nil {
+			return failure("daw_moved", fmt.Sprintf("The connection to the DAW changed during the call, so whether %s ran is not known. Check the value before calling again.", params.Name)), nil //nolint:nilerr // The transport failure is returned as a structured MCP tool result.
 		}
 	}
 }
@@ -329,7 +341,10 @@ func notSent(err error) bool {
 
 func failure(code, message string) *mcp.CallToolResult {
 	structured := map[string]any{"error": map[string]string{"code": code, "message": message, "hint": "Read the current DAW state before retrying."}}
-	body, _ := json.Marshal(structured)
+	body, err := json.Marshal(structured)
+	if err != nil {
+		body = []byte(message)
+	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(body)}}, StructuredContent: structured, IsError: true}
 }
 

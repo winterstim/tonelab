@@ -28,24 +28,32 @@ func (f fakeSearch) Search(ctx context.Context, query string, limit int) ([]sear
 // tested is what a host sees on the wire, not this package's own types.
 func connect(t *testing.T, tools *agent.Tools, opts mcpserver.Options) *mcp.ClientSession {
 	t.Helper()
-	ctx := context.Background()
+	ctx := t.Context()
 	serverSide, clientSide := mcp.NewInMemoryTransports()
 	server, err := mcpserver.New(tools, opts).Connect(ctx, serverSide, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { server.Close() })
+	t.Cleanup(func() {
+		if err := server.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	client, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(ctx, clientSide, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { client.Close() })
+	t.Cleanup(func() {
+		if err := client.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	return client
 }
 
 func callTool(t *testing.T, client *mcp.ClientSession, name string, args any) (agent.Result, bool) {
 	t.Helper()
-	result, err := client.CallTool(context.Background(), &mcp.CallToolParams{Name: name, Arguments: args})
+	result, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: name, Arguments: args})
 	if err != nil {
 		t.Fatalf("%s: %v", name, err)
 	}
@@ -63,7 +71,7 @@ func TestHostIsOfferedFLTools(t *testing.T) {
 	tools := agent.NewTools(dawtest.NewFake())
 	tools.EnableSearch(fakeSearch{})
 	client := connect(t, tools, mcpserver.Options{})
-	listed, err := client.ListTools(context.Background(), nil)
+	listed, err := client.ListTools(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +134,9 @@ func TestSetParamReachesTheDAWAndReportsItsValue(t *testing.T) {
 	if isError || result.Error != nil {
 		t.Fatalf("unexpected failure: %+v", result.Error)
 	}
-	if got, _ := backend.GetParam(2, "volume"); got != 0.25 {
+	if got, fixtureErr := backend.GetParam(2, "volume"); fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	} else if got != 0.25 {
 		t.Fatalf("the DAW holds %v", got)
 	}
 	if !strings.Contains(fmt.Sprint(result.Value), "0.25") {
@@ -183,7 +193,7 @@ func TestStatusIsOfferedWhenTheHostCanAsk(t *testing.T) {
 	if isError || !strings.Contains(fmt.Sprint(result.Value), "did not answer") {
 		t.Fatalf("got %+v", result)
 	}
-	read, err := client.ReadResource(context.Background(), &mcp.ReadResourceParams{URI: "tonelab://status"})
+	read, err := client.ReadResource(t.Context(), &mcp.ReadResourceParams{URI: "tonelab://status"})
 	if err != nil || !strings.Contains(read.Contents[0].Text, "did not answer") {
 		t.Fatalf("status resource: %v %+v", err, read)
 	}
@@ -191,7 +201,7 @@ func TestStatusIsOfferedWhenTheHostCanAsk(t *testing.T) {
 
 func TestResourcesAnswerAsTheToolsDo(t *testing.T) {
 	client := connect(t, agent.NewTools(dawtest.NewFake()), mcpserver.Options{})
-	ctx := context.Background()
+	ctx := t.Context()
 
 	tracks, err := client.ReadResource(ctx, &mcp.ReadResourceParams{URI: "tonelab://tracks"})
 	if err != nil || !strings.Contains(tracks.Contents[0].Text, "Vocals") {
@@ -215,7 +225,7 @@ func TestMCPAndScriptAPIDoNotDrift(t *testing.T) {
 		Status: func() mcpserver.Status { return mcpserver.Status{Connected: true} },
 	})
 
-	listed, err := client.ListTools(context.Background(), nil)
+	listed, err := client.ListTools(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +241,7 @@ func TestMCPAndScriptAPIDoNotDrift(t *testing.T) {
 	decl := codemode.APIDeclaration(defs)
 
 	// Inspect the actual runtime JS `daw` object methods generated from defs.
-	res := codemode.Execute(context.Background(), defs, func(context.Context, string, json.RawMessage) codemode.ToolResult {
+	res := codemode.Execute(t.Context(), defs, func(context.Context, string, json.RawMessage) codemode.ToolResult {
 		return codemode.ToolResult{}
 	}, nil, `return Object.keys(daw);`, codemode.Options{})
 	if res.Error != nil {
@@ -269,7 +279,7 @@ func TestRunScriptAnnotationsAndRateLimit(t *testing.T) {
 		ChangesPerSecond: 1,
 	})
 
-	listed, err := client.ListTools(context.Background(), nil)
+	listed, err := client.ListTools(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -349,7 +359,9 @@ func TestMCPAndCodeModePreserveUnitsRemoveSendTransportAndJournal(t *testing.T) 
 	if failed {
 		t.Fatalf("set_param percent failed: %+v", res.Error)
 	}
-	if got, _ := fake.GetParam(1, "pan"); got != 0.25 {
+	if got, fixtureErr := fake.GetParam(1, "pan"); fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	} else if got != 0.25 {
 		t.Fatalf("expected pan 0.25 for -50%%, got %v", got)
 	}
 
@@ -387,7 +399,10 @@ func TestMCPAndCodeModePreserveUnitsRemoveSendTransportAndJournal(t *testing.T) 
 	if snap["Vocals/pan"] != 0.75 || snap["Guitar/fx:Reverb:Mix"] != 0.2 || snap["Guitar/send:Vocals"] != 0.0 {
 		t.Fatalf("unexpected snapshot after run_script: %+v", snap)
 	}
-	outBytes, _ := json.Marshal(res.Value)
+	outBytes, fixtureErr := json.Marshal(res.Value)
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	if !strings.Contains(string(outBytes), `"routedBefore":true`) || !strings.Contains(string(outBytes), `"routedAfter":false`) {
 		t.Fatalf("unexpected script return value: %s", outBytes)
 	}

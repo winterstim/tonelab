@@ -1,7 +1,6 @@
 package mcplocal_test
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -35,15 +34,19 @@ func TestAnotherProcessReachesTheDAWThroughTheHolder(t *testing.T) {
 	}
 	defer stop()
 
-	session, holder, err := mcplocal.Dial(context.Background(), dir, newClient())
+	session, holder, err := mcplocal.Dial(t.Context(), dir, newClient())
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer session.Close()
+	defer func() {
+		if err := session.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	if holder.PID != os.Getpid() || !holder.Keeps {
 		t.Fatalf("holder %+v", holder)
 	}
-	result, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "list_tracks", Arguments: map[string]any{}})
+	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "list_tracks", Arguments: map[string]any{}})
 	if err != nil || result.IsError {
 		t.Fatalf("list_tracks through the holder: %v %+v", err, result)
 	}
@@ -63,13 +66,18 @@ func TestTheEndpointRefusesAnyoneWithoutTheToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, path := range []string{"/mcp", "/release"} {
-		request, _ := http.NewRequest(http.MethodPost, holder.URL+path, strings.NewReader(`{}`))
+		request, fixtureErr := http.NewRequestWithContext(t.Context(), http.MethodPost, holder.URL+path, strings.NewReader(`{}`))
+		if fixtureErr != nil {
+			t.Fatal(fixtureErr)
+		}
 		request.Header.Set("Authorization", "Bearer wrong")
 		response, err := http.DefaultClient.Do(request)
 		if err != nil {
 			t.Fatal(err)
 		}
-		response.Body.Close()
+		if err := response.Body.Close(); err != nil {
+			t.Fatal(err)
+		}
 		if response.StatusCode != http.StatusUnauthorized {
 			t.Errorf("%s with a wrong token: %s", path, response.Status)
 		}
@@ -103,7 +111,7 @@ func TestAServerLetsGoWhenAsked(t *testing.T) {
 	}
 	defer stop()
 
-	if err := mcplocal.Release(context.Background(), dir); err != nil {
+	if err := mcplocal.Release(t.Context(), dir); err != nil {
 		t.Fatal(err)
 	}
 	if !released.Load() {
@@ -121,7 +129,7 @@ func TestAPersonsSessionKeepsTheDAW(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer stop()
-	if err := mcplocal.Release(context.Background(), dir); err == nil {
+	if err := mcplocal.Release(t.Context(), dir); err == nil {
 		t.Fatal("the window must not be asked to let go")
 	}
 	if _, err := mcplocal.Find(dir); err != nil {
@@ -133,17 +141,20 @@ func TestAPersonsSessionKeepsTheDAW(t *testing.T) {
 // the file is dropped, so the caller takes the DAW itself.
 func TestAFileFromAProcessThatDiedIsCleared(t *testing.T) {
 	dir := t.TempDir()
-	body, _ := json.Marshal(mcplocal.Holder{URL: "http://127.0.0.1:1", Token: "t", PID: 1})
+	body, fixtureErr := json.Marshal(mcplocal.Holder{URL: "http://127.0.0.1:1", Token: "t", PID: 1})
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	if err := os.WriteFile(filepath.Join(dir, "daw-holder.json"), body, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := mcplocal.Dial(context.Background(), dir, newClient()); !errors.Is(err, mcplocal.ErrNoHolder) {
+	if _, _, err := mcplocal.Dial(t.Context(), dir, newClient()); !errors.Is(err, mcplocal.ErrNoHolder) {
 		t.Fatalf("dial: %v", err)
 	}
 	if _, err := mcplocal.Find(dir); !errors.Is(err, mcplocal.ErrNoHolder) {
 		t.Fatalf("the dead holder's file must be gone: %v", err)
 	}
-	if err := mcplocal.Release(context.Background(), dir); err != nil {
+	if err := mcplocal.Release(t.Context(), dir); err != nil {
 		t.Fatalf("nothing to release is not an error: %v", err)
 	}
 }

@@ -18,7 +18,9 @@ func TestHistoryRecordsWhatTheAgentDid(t *testing.T) {
 	}}
 	service := NewAgentService(brain, nil, &stubLiveness{}, nil, "")
 
-	service.SendCommand("mute the vocals")
+	if _, err := service.SendCommand("mute the vocals"); err != nil {
+		t.Fatal(err)
+	}
 
 	history, err := service.History()
 	if err != nil {
@@ -44,10 +46,17 @@ func TestHistoryRecordsWhatTheAgentDid(t *testing.T) {
 func TestHistoryIsNewestFirst(t *testing.T) {
 	service := NewAgentService(&stubBrain{}, nil, &stubLiveness{}, nil, "")
 
-	service.SendCommand("first")
-	service.SendCommand("second")
+	if _, err := service.SendCommand("first"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.SendCommand("second"); err != nil {
+		t.Fatal(err)
+	}
 
-	history, _ := service.History()
+	history, fixtureErr := service.History()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	if len(history) != 2 || history[0].Command != "second" {
 		t.Fatalf("expected the newest first, got %+v", history)
 	}
@@ -58,9 +67,14 @@ func TestHistoryIsNewestFirst(t *testing.T) {
 func TestPreviewsAreMarkedInHistory(t *testing.T) {
 	service := NewAgentService(&stubBrain{}, &stubPlanner{}, &stubLiveness{}, nil, "")
 
-	service.PreviewCommand("turn track 2 down")
+	if _, err := service.PreviewCommand("turn track 2 down"); err != nil {
+		t.Fatal(err)
+	}
 
-	history, _ := service.History()
+	history, fixtureErr := service.History()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	if len(history) != 1 || !history[0].Preview {
 		t.Fatalf("expected the entry to be marked as a preview, got %+v", history)
 	}
@@ -71,9 +85,14 @@ func TestPreviewsAreMarkedInHistory(t *testing.T) {
 func TestUndoIsRecorded(t *testing.T) {
 	service := NewAgentService(&stubBrain{}, nil, &stubLiveness{}, &stubReverser{}, "")
 
-	service.Undo()
+	if _, err := service.Undo(); err != nil {
+		t.Fatal(err)
+	}
 
-	history, _ := service.History()
+	history, fixtureErr := service.History()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	if len(history) != 1 {
 		t.Fatalf("expected the undo to be recorded, got %+v", history)
 	}
@@ -84,10 +103,15 @@ func TestHistoryIsBounded(t *testing.T) {
 	service := NewAgentService(&stubBrain{}, nil, &stubLiveness{}, nil, "")
 
 	for i := 0; i < journalLimit+20; i++ {
-		service.SendCommand("command " + strconv.Itoa(i))
+		if _, err := service.SendCommand("command " + strconv.Itoa(i)); err != nil {
+			t.Fatal(err)
+		}
 	}
 
-	history, _ := service.History()
+	history, fixtureErr := service.History()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	if len(history) != journalLimit {
 		t.Fatalf("expected %d entries, got %d", journalLimit, len(history))
 	}
@@ -105,9 +129,14 @@ func TestFailedTurnsAreRecorded(t *testing.T) {
 	}}
 	service := NewAgentService(brain, nil, &stubLiveness{}, nil, "")
 
-	service.SendCommand("add reverb")
+	if _, err := service.SendCommand("add reverb"); err != nil {
+		t.Fatal(err)
+	}
 
-	history, _ := service.History()
+	history, fixtureErr := service.History()
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	if len(history) != 1 || history[0].Error == nil {
 		t.Fatalf("expected the failure to be recorded, got %+v", history)
 	}

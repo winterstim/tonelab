@@ -112,7 +112,10 @@ func (r *Runtime) MCPServer() *mcp.Server {
 	return mcpserver.New(r.Tools, mcpserver.Options{
 		Version: version.Version,
 		Status: func() mcpserver.Status {
-			status, _ := r.Agent.GetDAWStatus()
+			status, err := r.Agent.GetDAWStatus()
+			if err != nil {
+				return mcpserver.Status{Detail: err.Error()}
+			}
 			return mcpserver.Status{Connected: status.Connected, Detail: status.Detail, VersionInfo: status.VersionInfo}
 		},
 	})
@@ -126,7 +129,9 @@ func (r *Runtime) Close() {
 		}
 	}
 	if closer, ok := r.DAW.(interface{ Close() error }); ok {
-		closer.Close()
+		if err := closer.Close(); err != nil {
+			log.Printf("[tonelab] close DAW: %v", err)
+		}
 	}
 	r.release()
 }

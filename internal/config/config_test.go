@@ -64,7 +64,7 @@ func TestMissingConfigIsWrittenAsATemplate(t *testing.T) {
 	if _, err := config.Load(path); err != nil {
 		t.Errorf("the template must load as it stands, for a host that brings its own model: %v", err)
 	}
-	written, readErr := os.ReadFile(path)
+	written, readErr := os.ReadFile(path) // #nosec G304 -- The path is created by the test or points to a repository fixture.
 	if readErr != nil {
 		t.Fatalf("expected a template to have been written: %v", readErr)
 	}

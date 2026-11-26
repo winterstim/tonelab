@@ -5,6 +5,8 @@ import (
 	"strings"
 	"sync"
 
+	glamouransi "github.com/charmbracelet/glamour/ansi"
+
 	"github.com/charmbracelet/glamour"
 	"github.com/charmbracelet/glamour/styles"
 
@@ -89,33 +91,8 @@ func markdown(text string, width int) string {
 	}
 	renderer, ok := markdownFor[width]
 	if !ok {
-		style := styles.DarkStyleConfig
-		if plain {
-			// The no-terminal style keeps markdown's own markers for
-			// emphasis; a script reading a sentence wants the words.
-			style = styles.NoTTYStyleConfig
-			style.Strong.BlockPrefix, style.Strong.BlockSuffix = "", ""
-			style.Emph.BlockPrefix, style.Emph.BlockSuffix = "", ""
-		}
-		none := uint(0)
-		style.Document.Margin = &none
-		style.Document.BlockPrefix, style.Document.BlockSuffix = "", ""
-		style.Paragraph.BlockSuffix = ""
-		if !plain {
-			style.Document.Color = stringPtr("#E6F1FF")
-			style.Strong.Color = stringPtr("#FF1F5A")
-			style.Emph.Color = stringPtr("#FF7A1A")
-			style.Code.BackgroundColor = nil
-			style.Code.Color = stringPtr("#FFC857")
-			style.Link.Color = stringPtr("#FFC400")
-			style.Table.CenterSeparator = stringPtr("┼")
-		}
-		options := []glamour.TermRendererOption{glamour.WithStyles(style), glamour.WithEmoji()}
-		if width > 0 {
-			options = append(options, glamour.WithWordWrap(width))
-		} else {
-			options = append(options, glamour.WithWordWrap(0))
-		}
+		style := markdownStyle()
+		options := []glamour.TermRendererOption{glamour.WithStyles(style), glamour.WithEmoji(), glamour.WithWordWrap(max(width, 0))}
 		var err error
 		renderer, err = glamour.NewTermRenderer(options...)
 		if err != nil {
@@ -128,6 +105,31 @@ func markdown(text string, width int) string {
 		return theme.Text.Render(text)
 	}
 	return strings.TrimRight(rendered, "\n")
+}
+
+func markdownStyle() glamouransi.StyleConfig {
+	style := styles.DarkStyleConfig
+	if plain {
+		// The no-terminal style keeps markdown's own markers for
+		// emphasis; a script reading a sentence wants the words.
+		style = styles.NoTTYStyleConfig
+		style.Strong.BlockPrefix, style.Strong.BlockSuffix = "", ""
+		style.Emph.BlockPrefix, style.Emph.BlockSuffix = "", ""
+	}
+	none := uint(0)
+	style.Document.Margin = &none
+	style.Document.BlockPrefix, style.Document.BlockSuffix = "", ""
+	style.Paragraph.BlockSuffix = ""
+	if !plain {
+		style.Document.Color = stringPtr("#E6F1FF")
+		style.Strong.Color = stringPtr("#FF1F5A")
+		style.Emph.Color = stringPtr("#FF7A1A")
+		style.Code.BackgroundColor = nil
+		style.Code.Color = stringPtr("#FFC857")
+		style.Link.Color = stringPtr("#FFC400")
+		style.Table.CenterSeparator = stringPtr("┼")
+	}
+	return style
 }
 
 func stringPtr(s string) *string { return &s }

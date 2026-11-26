@@ -3,6 +3,7 @@ package codemode_test
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -149,7 +150,7 @@ func fakeInvoker(fake *dawtest.Fake) codemode.Invoker {
 				return codemode.ToolResult{Error: &codemode.ToolError{Code: "daw_command_failed", Message: err.Error()}}
 			}
 			confirmed, err := fake.ReadTrackSendVolume(v.Track, v.Dest, 500*time.Millisecond)
-			ch := &codemode.Change{Track: v.Track, Param: "send:" + string(rune('0'+v.Dest)), Requested: v.Value}
+			ch := &codemode.Change{Track: v.Track, Param: "send:" + strconv.Itoa(v.Dest), Requested: v.Value}
 			if err == nil {
 				ch.Confirmed = confirmed
 			}
@@ -191,7 +192,7 @@ func TestSandboxBlocksEscapesAndGlobals(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			res := codemode.Execute(context.Background(), defs, inv, fake, tc.script, codemode.Options{})
+			res := codemode.Execute(t.Context(), defs, inv, fake, tc.script, codemode.Options{})
 			if res.Error == nil {
 				t.Fatalf("%s unexpectedly succeeded with value=%v", tc.name, res.Value)
 			}
@@ -219,7 +220,7 @@ func TestSandboxPrototypeFreezeAndDawFreeze(t *testing.T) {
 			tracksLen: daw.listTracks().length
 		};
 	`
-	res := codemode.Execute(context.Background(), defs, inv, fake, script, codemode.Options{})
+	res := codemode.Execute(t.Context(), defs, inv, fake, script, codemode.Options{})
 	if res.Error != nil {
 		t.Fatalf("unexpected error: %+v", res.Error)
 	}
@@ -268,7 +269,7 @@ func TestSandboxMemoryGuardsThrowRangeError(t *testing.T) {
 				try { ` + tc.script + `; } catch (e) { caught = e && e.name ? e.name : String(e); }
 				caught;
 			`
-			res := codemode.Execute(context.Background(), defs, inv, fake, wrapped, codemode.Options{})
+			res := codemode.Execute(t.Context(), defs, inv, fake, wrapped, codemode.Options{})
 			if res.Error != nil {
 				t.Fatalf("expected JS catch of RangeError, got VM error: %+v", res.Error)
 			}
@@ -285,7 +286,7 @@ func TestSandboxTimeoutAndCallBudget(t *testing.T) {
 	defs := testDefs()
 
 	t.Run("timeout", func(t *testing.T) {
-		res := codemode.Execute(context.Background(), defs, inv, fake, `while (true) {}`, codemode.Options{
+		res := codemode.Execute(t.Context(), defs, inv, fake, `while (true) {}`, codemode.Options{
 			Timeout: 50 * time.Millisecond,
 		})
 		if res.Error == nil || res.Error.Code != "script_timeout" {
@@ -301,7 +302,7 @@ func TestSandboxTimeoutAndCallBudget(t *testing.T) {
 				} catch (e) {}
 			}
 		`
-		res := codemode.Execute(context.Background(), defs, inv, fake, script, codemode.Options{
+		res := codemode.Execute(t.Context(), defs, inv, fake, script, codemode.Options{
 			MaxCalls: 3,
 		})
 		if res.Error == nil || res.Error.Code != "call_budget_exceeded" {
@@ -314,7 +315,7 @@ func TestSandboxTimeoutAndCallBudget(t *testing.T) {
 
 	t.Run("script size cap", func(t *testing.T) {
 		big := strings.Repeat(" ", 40*1024)
-		res := codemode.Execute(context.Background(), defs, inv, fake, big, codemode.Options{})
+		res := codemode.Execute(t.Context(), defs, inv, fake, big, codemode.Options{})
 		if res.Error == nil || res.Error.Code != "script_too_large" {
 			t.Fatalf("expected script_too_large, got %+v", res.Error)
 		}
@@ -348,7 +349,7 @@ func TestMultiStepScriptAndUndoGrouping(t *testing.T) {
 			daw.setSendLevel(byName["vocals"], byName["reverb"], 0.35);
 			return { drumsVol: targetVol };
 		`
-		res := codemode.Execute(context.Background(), defs, inv, fake, script, codemode.Options{})
+		res := codemode.Execute(t.Context(), defs, inv, fake, script, codemode.Options{})
 		if res.Error != nil {
 			t.Fatalf("unexpected error: %+v", res.Error)
 		}
@@ -390,7 +391,7 @@ func TestMultiStepScriptAndUndoGrouping(t *testing.T) {
 
 		var nilGrouper daw.UndoGrouper
 		script := `daw.setParam(1, "volume", 0.5);`
-		res := codemode.Execute(context.Background(), defs, inv, nilGrouper, script, codemode.Options{})
+		res := codemode.Execute(t.Context(), defs, inv, nilGrouper, script, codemode.Options{})
 		if res.Error != nil {
 			t.Fatalf("unexpected error: %+v", res.Error)
 		}
@@ -400,7 +401,9 @@ func TestMultiStepScriptAndUndoGrouping(t *testing.T) {
 		if !strings.Contains(strings.ToLower(res.UndoNote), "undo") {
 			t.Fatalf("expected informative UndoNote, got %q", res.UndoNote)
 		}
-		if v, _ := fake.GetParam(1, "volume"); v != 0.5 {
+		if v, fixtureErr := fake.GetParam(1, "volume"); fixtureErr != nil {
+			t.Fatal(fixtureErr)
+		} else if v != 0.5 {
 			t.Fatalf("expected volume 0.5, got %v", v)
 		}
 	})
@@ -411,7 +414,7 @@ func TestDAWErrorsAreCatchableAndStructured(t *testing.T) {
 	inv := fakeInvoker(fake)
 	defs := testDefs()
 
-	caughtRes := codemode.Execute(context.Background(), defs, inv, fake, `
+	caughtRes := codemode.Execute(t.Context(), defs, inv, fake, `
 		try {
 			daw.getParam(0, "volume");
 			return "no_error";
@@ -427,7 +430,7 @@ func TestDAWErrorsAreCatchableAndStructured(t *testing.T) {
 		t.Fatalf("unexpected caught error payload: %+v", caughtRes.Value)
 	}
 
-	uncaughtRes := codemode.Execute(context.Background(), defs, inv, fake, `daw.getParam(0, "volume");`, codemode.Options{})
+	uncaughtRes := codemode.Execute(t.Context(), defs, inv, fake, `daw.getParam(0, "volume");`, codemode.Options{})
 	if uncaughtRes.Error == nil || uncaughtRes.Error.Code != "invalid_arguments" {
 		t.Fatalf("expected uncaught invalid_arguments, got %+v", uncaughtRes.Error)
 	}
@@ -471,7 +474,7 @@ func TestSanitizeDAWStringAndQuoteDAWData(t *testing.T) {
 		t.Fatalf("expected escaped quoted string, got %q", quoted)
 	}
 
-	unicodeLong := "🎸 " + strings.Repeat("é", 80)
+	unicodeLong := "\U0001F3B8 " + strings.Repeat("é", 80)
 	sanitizedUnicode := codemode.SanitizeDAWString(unicodeLong)
 	if len([]rune(sanitizedUnicode)) != codemode.MaxDAWNameRunes {
 		t.Fatalf("expected exactly %d runes, got %d", codemode.MaxDAWNameRunes, len([]rune(sanitizedUnicode)))
@@ -489,7 +492,7 @@ func TestSandboxSanitizesHostileTrackNames(t *testing.T) {
 	inv := fakeInvoker(fake)
 	defs := testDefs()
 
-	res := codemode.Execute(context.Background(), defs, inv, fake, `return daw.listTracks();`, codemode.Options{})
+	res := codemode.Execute(t.Context(), defs, inv, fake, `return daw.listTracks();`, codemode.Options{})
 	if res.Error != nil {
 		t.Fatalf("unexpected error: %+v", res.Error)
 	}
@@ -506,5 +509,30 @@ func TestSandboxSanitizesHostileTrackNames(t *testing.T) {
 	}
 	if !strings.HasPrefix(guitar, "Guitar ") {
 		t.Fatalf("expected Guitar prefix to survive, got %q", guitar)
+	}
+}
+
+func TestScriptLimitsAndFreshRuntime(t *testing.T) {
+	fake := dawtest.NewFake()
+	run := func(script string, timeout time.Duration) codemode.ScriptResult {
+		return codemode.Execute(t.Context(), testDefs(), fakeInvoker(fake), fake, script, codemode.Options{Timeout: timeout})
+	}
+	for _, test := range []struct{ script, code string }{
+		{`function recur(){return recur();} recur()`, "stack_limit"},
+		{`'x'.repeat(1e8)`, "script_error"},
+		{`({payload:'x'.repeat(300000)})`, "result_too_large"},
+		{`while(true){}`, "script_timeout"},
+		{`while(true){}`, "script_timeout"},
+	} {
+		timeout := 2 * time.Second
+		if test.code == "script_timeout" {
+			timeout = 50 * time.Millisecond
+		}
+		if res := run(test.script, timeout); res.Error == nil || res.Error.Code != test.code {
+			t.Fatalf("%q: resulting error %v, want %s", test.script, res.Error, test.code)
+		}
+	}
+	if res := run("42", 2*time.Second); res.Error != nil || res.Value != float64(42) {
+		t.Fatalf("fresh runtime: %+v", res)
 	}
 }

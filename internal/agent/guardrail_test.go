@@ -1,7 +1,6 @@
 package agent_test
 
 import (
-	"context"
 	"encoding/json"
 	"reflect"
 	"strings"
@@ -79,7 +78,7 @@ func TestIsUnnamedTrackName(t *testing.T) {
 		{"Vox 2", false},
 		{"Guitar L", false},
 		{"Harmony 1", false},
-		{"🎸 Lead / Synth (v2)!", false},
+		{"\U0001F3B8 Lead / Synth (v2)!", false},
 	}
 	for _, tc := range cases {
 		if got := agent.IsUnnamedTrackName(tc.name); got != tc.want {
@@ -228,12 +227,16 @@ func TestUnnamedTrackGuardrailToolsMode(t *testing.T) {
 		t.Fatalf("expected steps 5 and 6 to fail with unnamed_track_limit, got %+v", resp.Steps)
 	}
 	for id := 1; id <= 4; id++ {
-		if got, _ := fake.GetParam(id, "mute"); got != true {
+		if got, fixtureErr := fake.GetParam(id, "mute"); fixtureErr != nil {
+			t.Fatal(fixtureErr)
+		} else if got != true {
 			t.Errorf("track %d mute = %v, want true", id, got)
 		}
 	}
 	for id := 5; id <= 6; id++ {
-		if got, _ := fake.GetParam(id, "mute"); got != false {
+		if got, fixtureErr := fake.GetParam(id, "mute"); fixtureErr != nil {
+			t.Fatal(fixtureErr)
+		} else if got != false {
 			t.Errorf("track %d mute = %v, want false (must not be mutated)", id, got)
 		}
 	}
@@ -257,7 +260,7 @@ func TestUnnamedTrackGuardrailSameTrackAndMixedTools(t *testing.T) {
 		{"remove_send", `{"track_id":4,"destination":2}`},
 	}
 	for _, call := range okCalls {
-		res := tools.CallContext(context.Background(), call.name, json.RawMessage(call.args))
+		res := tools.CallContext(t.Context(), call.name, json.RawMessage(call.args))
 		if res.Error != nil {
 			t.Fatalf("%s(%s) unexpectedly failed: %+v", call.name, call.args, res.Error)
 		}
@@ -272,15 +275,19 @@ func TestUnnamedTrackGuardrailSameTrackAndMixedTools(t *testing.T) {
 		{"set_send_level", `{"track_id":5,"destination":2,"value":0.9}`},
 		{"set_param", `{"track_id":5,"param_name":"volume","value":0.1}`},
 	} {
-		res := tools.CallContext(context.Background(), blocked.name, json.RawMessage(blocked.args))
+		res := tools.CallContext(t.Context(), blocked.name, json.RawMessage(blocked.args))
 		if res.Error == nil || res.Error.Code != "unnamed_track_limit" {
 			t.Fatalf("%s on 5th unnamed track: expected unnamed_track_limit, got %+v", blocked.name, res)
 		}
 	}
-	if v, _ := fake.GetParam(5, "volume"); v != 0.8 {
+	if v, fixtureErr := fake.GetParam(5, "volume"); fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	} else if v != 0.8 {
 		t.Fatalf("track 5 volume changed to %v, expected 0.8", v)
 	}
-	if fxv, _ := fake.GetFXParam(5, 1, 1); fxv != 0.4 {
+	if fxv, fixtureErr := fake.GetFXParam(5, 1, 1); fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	} else if fxv != 0.4 {
 		t.Fatalf("track 5 FX Wet changed to %v, expected 0.4", fxv)
 	}
 }
@@ -300,9 +307,7 @@ func TestUnnamedTrackGuardrailAllowsNamedTracks(t *testing.T) {
 					{ID: "c6", Name: "set_param", Arguments: `{"track_id":7,"param_name":"mute","value":true}`},
 				}}
 			} else {
-				arg, _ := json.Marshal(map[string]string{
-					"script": `for (let i = 2; i <= 7; i++) { daw.setParam(i, "mute", true); }`,
-				})
+				arg := scriptArgument(t, `for (let i = 2; i <= 7; i++) { daw.setParam(i, "mute", true); }`)
 				turn = llmtest.Turn{ToolCalls: []llmtest.ToolCall{{ID: "s1", Name: "run_script", Arguments: string(arg)}}}
 			}
 			server := llmtest.New(t, turn, llmtest.Turn{Content: "Muted all six named tracks."})
@@ -320,9 +325,7 @@ func TestUnnamedTrackGuardrailAllowsNamedTracks(t *testing.T) {
 
 func TestUnnamedTrackGuardrailCodeMode(t *testing.T) {
 	fake := unnamedSession(6)
-	arg, _ := json.Marshal(map[string]string{
-		"script": `for (let i = 1; i <= 6; i++) { daw.setParam(i, "mute", true); }`,
-	})
+	arg := scriptArgument(t, `for (let i = 1; i <= 6; i++) { daw.setParam(i, "mute", true); }`)
 	server := llmtest.New(t,
 		llmtest.Turn{ToolCalls: []llmtest.ToolCall{{ID: "s1", Name: "run_script", Arguments: string(arg)}}},
 		llmtest.Turn{Content: "I stopped before mutating more than 4 unnamed tracks. Which tracks did you want to mute?"},
@@ -349,28 +352,32 @@ func TestUnnamedTrackGuardrailCodeMode(t *testing.T) {
 		t.Fatalf("expected clarifying question, got %q", resp.Message)
 	}
 	for id := 1; id <= 4; id++ {
-		if got, _ := fake.GetParam(id, "mute"); got != false {
+		if got, fixtureErr := fake.GetParam(id, "mute"); fixtureErr != nil {
+			t.Fatal(fixtureErr)
+		} else if got != false {
 			t.Errorf("track %d mute = %v, want false", id, got)
 		}
 	}
 	for id := 5; id <= 6; id++ {
-		if got, _ := fake.GetParam(id, "mute"); got != false {
+		if got, fixtureErr := fake.GetParam(id, "mute"); fixtureErr != nil {
+			t.Fatal(fixtureErr)
+		} else if got != false {
 			t.Errorf("track %d mute = %v, want false (must not be mutated)", id, got)
 		}
 	}
 
 	// Also verify setPluginParam in code mode respects the unnamed-track limit.
 	fake2 := unnamedSession(5)
-	pluginScript, _ := json.Marshal(map[string]string{
-		"script": `for (let i = 1; i <= 5; i++) { daw.setPluginParam(i, 1, "Wet", 0.9); }`,
-	})
+	pluginScript := scriptArgument(t, `for (let i = 1; i <= 5; i++) { daw.setPluginParam(i, 1, "Wet", 0.9); }`)
 	tools2 := agent.NewTools(fake2)
 	tools2.BeginTurn()
-	res := tools2.RunScript(context.Background(), pluginScript)
+	res := tools2.RunScript(t.Context(), pluginScript)
 	if res.Error == nil || res.Error.Code != "unnamed_track_limit" {
 		t.Fatalf("expected unnamed_track_limit for setPluginParam on 5th track, got %+v", res)
 	}
-	if got, _ := fake2.GetFXParam(5, 1, 1); got != 0.4 {
+	if got, fixtureErr := fake2.GetFXParam(5, 1, 1); fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	} else if got != 0.4 {
 		t.Fatalf("track 5 FX Wet mutated to %v, expected 0.4", got)
 	}
 }
@@ -391,12 +398,8 @@ func TestUnnamedTrackGuardrailCustomMaxAndTurnReset(t *testing.T) {
 					{ID: "t5", Name: "set_param", Arguments: `{"track_id":4,"param_name":"volume","value":0.3}`},
 				}}
 			} else {
-				arg1, _ := json.Marshal(map[string]string{
-					"script": `for (let i = 1; i <= 3; i++) { daw.setParam(i, "volume", 0.3); }`,
-				})
-				arg2, _ := json.Marshal(map[string]string{
-					"script": `daw.setParam(3, "volume", 0.3); daw.setParam(4, "volume", 0.3);`,
-				})
+				arg1 := scriptArgument(t, `for (let i = 1; i <= 3; i++) { daw.setParam(i, "volume", 0.3); }`)
+				arg2 := scriptArgument(t, `daw.setParam(3, "volume", 0.3); daw.setParam(4, "volume", 0.3);`)
 				turn1 = llmtest.Turn{ToolCalls: []llmtest.ToolCall{{ID: "s1", Name: "run_script", Arguments: string(arg1)}}}
 				turn2 = llmtest.Turn{ToolCalls: []llmtest.ToolCall{{ID: "s2", Name: "run_script", Arguments: string(arg2)}}}
 			}
@@ -416,7 +419,9 @@ func TestUnnamedTrackGuardrailCustomMaxAndTurnReset(t *testing.T) {
 			if resp1.Error != nil || len(resp1.Changed) != 2 {
 				t.Fatalf("turn 1: expected 2 changes before custom limit=2 stop, got %+v", resp1)
 			}
-			if v, _ := fake.GetParam(3, "volume"); v != 0.8 {
+			if v, fixtureErr := fake.GetParam(3, "volume"); fixtureErr != nil {
+				t.Fatal(fixtureErr)
+			} else if v != 0.8 {
 				t.Fatalf("turn 1 mutated track 3 to %v, expected 0.8", v)
 			}
 
@@ -425,10 +430,14 @@ func TestUnnamedTrackGuardrailCustomMaxAndTurnReset(t *testing.T) {
 			if resp2.Error != nil || len(resp2.Changed) != 2 {
 				t.Fatalf("turn 2: expected 2 changes after turn reset, got %+v", resp2)
 			}
-			if v, _ := fake.GetParam(3, "volume"); v != 0.3 {
+			if v, fixtureErr := fake.GetParam(3, "volume"); fixtureErr != nil {
+				t.Fatal(fixtureErr)
+			} else if v != 0.3 {
 				t.Fatalf("turn 2 did not mutate track 3: %v", v)
 			}
-			if v, _ := fake.GetParam(4, "volume"); v != 0.3 {
+			if v, fixtureErr := fake.GetParam(4, "volume"); fixtureErr != nil {
+				t.Fatal(fixtureErr)
+			} else if v != 0.3 {
 				t.Fatalf("turn 2 did not mutate track 4: %v", v)
 			}
 		})
@@ -440,13 +449,25 @@ func TestUnnamedTrackGuardrailPreviewMode(t *testing.T) {
 	preview := agent.NewPreviewTools(fake)
 	preview.BeginTurn()
 	for id := 1; id <= 4; id++ {
-		args, _ := json.Marshal(map[string]any{"track_id": id, "param_name": "mute", "value": true})
-		if res := preview.CallContext(context.Background(), "set_param", args); res.Error != nil {
+		args, fixtureErr := json.Marshal(map[string]any{"track_id": id, "param_name": "mute", "value": true})
+		if fixtureErr != nil {
+			t.Fatal(fixtureErr)
+		}
+		if res := preview.CallContext(t.Context(), "set_param", args); res.Error != nil {
 			t.Fatalf("preview track %d failed: %+v", id, res.Error)
 		}
 	}
-	res := preview.CallContext(context.Background(), "set_param", json.RawMessage(`{"track_id":5,"param_name":"mute","value":true}`))
+	res := preview.CallContext(t.Context(), "set_param", json.RawMessage(`{"track_id":5,"param_name":"mute","value":true}`))
 	if res.Error == nil || res.Error.Code != "unnamed_track_limit" {
 		t.Fatalf("preview 5th unnamed track: expected unnamed_track_limit, got %+v", res)
 	}
+}
+
+func scriptArgument(t *testing.T, script string) json.RawMessage {
+	t.Helper()
+	args, err := json.Marshal(map[string]string{"script": script})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return args
 }

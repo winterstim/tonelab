@@ -9,12 +9,30 @@ import (
 // Mixer fader calibration points, measured against FL's dB readout.
 // https://github.com/olyrhc/flstudio-volume-converter
 var faderCurve = [...]struct{ value, db float64 }{
-	{0, -100}, {.0002, -85}, {.001, -70.5}, {.0033, -60}, {.0104, -50},
-	{.03175, -40}, {.092, -30}, {.163, -24}, {.232, -20}, {.316, -16},
-	{.418, -12}, {.476, -10}, {.536, -8}, {.568, -7}, {.6, -6}, {.664, -4}, {.732, -2},
-	{.8, 0}, {.87, 2}, {.943, 4}, {1, 5.6},
+	{0, -100},
+	{.0002, -85},
+	{.001, -70.5},
+	{.0033, -60},
+	{.0104, -50},
+	{.03175, -40},
+	{.092, -30},
+	{.163, -24},
+	{.232, -20},
+	{.316, -16},
+	{.418, -12},
+	{.476, -10},
+	{.536, -8},
+	{.568, -7},
+	{.6, -6},
+	{.664, -4},
+	{.732, -2},
+	{.8, 0},
+	{.87, 2},
+	{.943, 4},
+	{1, 5.6},
 }
 
+// VolumeFromDB converts decibels to FL Studio's normalized fader position.
 func VolumeFromDB(db float64) (float64, error) {
 	if math.IsNaN(db) || db < -100 || db > 5.6 {
 		return 0, ErrValueOutOfRange
@@ -28,6 +46,7 @@ func VolumeFromDB(db float64) (float64, error) {
 	return 1, nil
 }
 
+// VolumeDB converts FL Studio's normalized fader position to decibels.
 func VolumeDB(value float64) float64 {
 	for i := 1; i < len(faderCurve); i++ {
 		a, b := faderCurve[i-1], faderCurve[i]
@@ -38,6 +57,7 @@ func VolumeDB(value float64) float64 {
 	return 5.6
 }
 
+// ReadVolumeDB reads volume in decibels using the DAW display when available.
 func (f *FLStudio) ReadVolumeDB(track int, timeout time.Duration) (float64, error) {
 	if err := validateTrack(track); err != nil {
 		return 0, err
@@ -88,12 +108,16 @@ func SetVolumeDB(client Client, track int, target float64) (value float64, wrote
 		} else {
 			high = value
 		}
-		next = (low + high) / 2
-		if i == 0 {
-			if correction, e := VolumeFromDB(target + (target - actual)); e == nil && correction > low && correction < high {
-				next = correction
-			}
-		}
+		next = nextFaderPosition(low, high, target, actual, i == 0)
 	}
 	return value, wrote, fmt.Errorf("FL did not reach %.2f dB within 0.01 dB", target)
+}
+
+func nextFaderPosition(low, high, target, actual float64, applyCorrection bool) float64 {
+	if applyCorrection {
+		if correction, err := VolumeFromDB(target + (target - actual)); err == nil && correction > low && correction < high {
+			return correction
+		}
+	}
+	return (low + high) / 2
 }

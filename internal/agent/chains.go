@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"log"
 	"sync"
 	"time"
 
@@ -34,6 +35,7 @@ type cachedChain struct {
 	at time.Time
 }
 
+// NewChainCache starts with the last observed plugin chain when the store has one.
 func NewChainCache(store ChainStore) *ChainCache {
 	c := &ChainCache{store: store, chains: map[int]cachedChain{}, walking: map[int]chan struct{}{}, failed: map[int]error{}}
 	if store != nil {
@@ -98,6 +100,8 @@ func (c *ChainCache) walk(source fxer, track int, done chan struct{}) {
 		}
 		// Written after every walk rather than at exit, since a desktop app
 		// is closed by whatever means the user has to hand.
-		_ = c.store.Save(known)
+		if err := c.store.Save(known); err != nil {
+			log.Printf("save effect chain cache: %v", err)
+		}
 	}
 }

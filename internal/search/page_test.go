@@ -1,7 +1,6 @@
 package search
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -13,7 +12,9 @@ func servePage(t *testing.T, kind, body string) *httptest.Server {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", kind)
-		_, _ = w.Write([]byte(body))
+		if _, err := w.Write([]byte(body)); err != nil {
+			t.Error(err)
+		}
 	}))
 	t.Cleanup(server.Close)
 	return server
@@ -26,7 +27,7 @@ func readLocal(t *testing.T, address string, limit int) (string, error) {
 	t.Helper()
 	loopbackAllowed = true
 	t.Cleanup(func() { loopbackAllowed = false })
-	return ReadPage(context.Background(), address, limit)
+	return ReadPage(t.Context(), address, limit)
 }
 
 func TestReadPageKeepsTheArticleAndDropsTheChrome(t *testing.T) {
@@ -72,7 +73,7 @@ func TestReadPageRefusesPrivateAddresses(t *testing.T) {
 		"http://localhost/x", "http://127.0.0.1/x", "http://10.0.0.5/x", "http://192.168.1.1/x",
 		"http://[::1]/x", "http://printer.local/x", "file:///etc/hosts", "ftp://example.com/x", "not a url",
 	} {
-		if _, err := ReadPage(context.Background(), address, 100); !errors.Is(err, ErrBadURL) {
+		if _, err := ReadPage(t.Context(), address, 100); !errors.Is(err, ErrBadURL) {
 			t.Errorf("%s: got %v, want ErrBadURL", address, err)
 		}
 	}

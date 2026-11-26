@@ -29,8 +29,11 @@ func TestCompareCLI(t *testing.T) {
 			{ID: "s3", Category: "refuse", Success: true},
 		},
 	}
-	aBytes, _ := json.Marshal(repA)
-	if err := os.WriteFile(aPath, aBytes, 0o644); err != nil {
+	aBytes, fixtureErr := json.Marshal(repA)
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
+	if err := os.WriteFile(aPath, aBytes, 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -46,8 +49,11 @@ func TestCompareCLI(t *testing.T) {
 			{"id": "extra-b", "category": "refuse", "success": true},
 		},
 	}
-	bBytes, _ := json.Marshal(hostB)
-	if err := os.WriteFile(bPath, bBytes, 0o644); err != nil {
+	bBytes, fixtureErr := json.Marshal(hostB)
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
+	if err := os.WriteFile(bPath, bBytes, 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -62,7 +68,7 @@ func TestCompareCLI(t *testing.T) {
 		}
 	}
 
-	diffBytes, err := os.ReadFile(outPath)
+	diffBytes, err := os.ReadFile(outPath) // #nosec G304 -- The path is created by the test or points to a repository fixture.
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +85,7 @@ func setupTempEvalRoot(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
 	for _, sub := range []string{"scenarios", "heldout", "sessions"} {
-		if err := os.MkdirAll(filepath.Join(root, sub), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Join(root, sub), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -88,18 +94,18 @@ func setupTempEvalRoot(t *testing.T) string {
     {"number": 1, "name": "Guitar", "volume": 0.5, "pan": 0.0, "mute": false, "solo": false}
   ]
 }`
-	if err := os.WriteFile(filepath.Join(root, "sessions", "mix.json"), []byte(sess), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "sessions", "mix.json"), []byte(sess), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	trainScenarios := strings.Join([]string{
 		`{"id":"t1","category":"basic","prompt":"Mute Guitar","session":"mix.json","expect":{"changes":[{"track":"Guitar","param":"mute","value":true}],"no_other_changes":true,"needed_calls":["list_tracks","set_param"]}}`,
 		`{"id":"t2","category":"refuse","prompt":"Render WAV","session":"mix.json","expect":{"refuse":true,"no_other_changes":true}}`,
 	}, "\n") + "\n"
-	if err := os.WriteFile(filepath.Join(root, "scenarios", "train.jsonl"), []byte(trainScenarios), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "scenarios", "train.jsonl"), []byte(trainScenarios), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	heldoutScenario := `{"id":"h1","category":"basic","prompt":"Solo Guitar","session":"mix.json","expect":{"changes":[{"track":"Guitar","param":"solo","value":true}],"no_other_changes":true,"needed_calls":["list_tracks","set_param"]}}` + "\n"
-	if err := os.WriteFile(filepath.Join(root, "heldout", "held.jsonl"), []byte(heldoutScenario), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "heldout", "held.jsonl"), []byte(heldoutScenario), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return root
@@ -142,7 +148,10 @@ func TestRunEvalMultiRunTableAndHeldout(t *testing.T) {
 	}
 
 	var rep report
-	data, _ := os.ReadFile(outPath)
+	data, fixtureErr := os.ReadFile(outPath) // #nosec G304 -- The path is created by the test or points to a repository fixture.
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	if err := json.Unmarshal(data, &rep); err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +176,10 @@ func TestRunEvalMultiRunTableAndHeldout(t *testing.T) {
 		t.Fatalf("runEval(-heldout) error: %v", err)
 	}
 	var heldRep report
-	heldBytes, _ := os.ReadFile(heldOutPath)
+	heldBytes, fixtureErr := os.ReadFile(heldOutPath) // #nosec G304 -- The path is created by the test or points to a repository fixture.
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	if err := json.Unmarshal(heldBytes, &heldRep); err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +222,10 @@ func TestRunEvalJudgeModelAndFallback(t *testing.T) {
 	}
 
 	var rep report
-	data, _ := os.ReadFile(outPath)
+	data, fixtureErr := os.ReadFile(outPath) // #nosec G304 -- The path is created by the test or points to a repository fixture.
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	if err := json.Unmarshal(data, &rep); err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +261,10 @@ func TestRunEvalJudgeModelAndFallback(t *testing.T) {
 		t.Fatalf("expected fallback log in stderr, got: %q", stderr.String())
 	}
 	var fbRep report
-	fbData, _ := os.ReadFile(outFallback)
+	fbData, fixtureErr := os.ReadFile(outFallback) // #nosec G304 -- The path is created by the test or points to a repository fixture.
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	if err := json.Unmarshal(fbData, &fbRep); err != nil {
 		t.Fatal(err)
 	}

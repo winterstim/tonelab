@@ -112,7 +112,7 @@ func (r *recorder) handle(w http.ResponseWriter, req *http.Request) {
 	if req.URL.RawQuery != "" {
 		upstreamURL += "?" + req.URL.RawQuery
 	}
-	outReq, err := http.NewRequestWithContext(req.Context(), req.Method, upstreamURL, bytes.NewReader(reqBody))
+	outReq, err := http.NewRequestWithContext(req.Context(), req.Method, upstreamURL, bytes.NewReader(reqBody)) // #nosec G704 -- The recording proxy uses the endpoint explicitly selected by the local eval operator.
 	if err != nil {
 		http.Error(w, fmt.Sprintf(`{"error":{"message":%q}}`, err.Error()), http.StatusBadGateway)
 		return
@@ -126,7 +126,7 @@ func (r *recorder) handle(w http.ResponseWriter, req *http.Request) {
 		}
 	}
 
-	resp, err := r.client.Do(outReq)
+	resp, err := r.client.Do(outReq) // #nosec G704 -- The recording proxy uses the endpoint explicitly selected by the local eval operator.
 	if err != nil {
 		http.Error(w, fmt.Sprintf(`{"error":{"message":%q}}`, err.Error()), http.StatusBadGateway)
 		return
@@ -145,7 +145,7 @@ func (r *recorder) handle(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Content-Type", ct)
 	}
 	w.WriteHeader(resp.StatusCode)
-	_, _ = w.Write(respBody)
+	_, _ = w.Write(respBody) //nolint:errcheck // The exchange has already been recorded if the caller disconnected.
 }
 
 func (r *recorder) recordExchange(reqBody []byte, status int, respBody []byte) {
@@ -188,11 +188,11 @@ func (r *recorder) write(path string) error {
 		return err
 	}
 	if dir := filepath.Dir(path); dir != "" && dir != "." {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return err
 		}
 	}
-	return os.WriteFile(path, append(data, '\n'), 0o644)
+	return os.WriteFile(path, append(data, '\n'), 0o600)
 }
 
 // replayer serves recorded OpenAI-compatible HTTP exchanges per scenario and mode.
@@ -208,7 +208,7 @@ type replayer struct {
 }
 
 func newReplayer(path string) (*replayer, error) {
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(path) // #nosec G304 -- The cassette path is supplied by the local eval operator.
 	if err != nil {
 		return nil, err
 	}
@@ -262,7 +262,10 @@ func (p *replayer) begin(s scenario, mode string) {
 }
 
 func (p *replayer) handle(w http.ResponseWriter, req *http.Request) {
-	_, _ = io.Copy(io.Discard, req.Body)
+	if _, err := io.Copy(io.Discard, req.Body); err != nil {
+		http.Error(w, "incomplete replay request", http.StatusBadRequest)
+		return
+	}
 
 	p.mu.Lock()
 	key := p.active
@@ -285,11 +288,11 @@ func (p *replayer) handle(w http.ResponseWriter, req *http.Request) {
 	if len(ex.ResponseBody) > 0 {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
-		_, _ = w.Write(ex.ResponseBody)
+		_, _ = w.Write(ex.ResponseBody) //nolint:errcheck // The replay client may disconnect after reading the status.
 		return
 	}
 	w.WriteHeader(status)
-	_, _ = w.Write([]byte(ex.RawBody))
+	_, _ = w.Write([]byte(ex.RawBody)) //nolint:errcheck // The replay client may disconnect after reading the status.
 }
 
 func (p *replayer) verify() error {
@@ -315,7 +318,7 @@ func filterForReplay(ss []scenario, mode string, rep *replayer, stderr io.Writer
 	}
 	skipped := len(ss) - len(kept)
 	if skipped > 0 {
-		fmt.Fprintf(stderr, "replay: skipping %d scenario(s) (%s mode) not present in cassette\n", skipped, mode)
+		writeEvalProgress(stderr, "replay: skipping %d scenario(s) (%s mode) not present in cassette\n", skipped, mode)
 	}
 	if len(kept) == 0 {
 		return nil, fmt.Errorf("replay: no matching scenarios in cassette for mode %q", mode)

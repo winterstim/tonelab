@@ -26,6 +26,7 @@ func TestScoreTranscript(t *testing.T) {
 		t.Fatal("unexpected change passed")
 	}
 }
+
 func TestApproxAndResponses(t *testing.T) {
 	v := 0.5
 	s := scenario{Expect: expectation{Changes: []change{{Track: "1", Param: "volume", Approx: &v, Tol: .01}}, Clarify: true}}
@@ -42,6 +43,7 @@ func TestApproxAndResponses(t *testing.T) {
 		t.Fatal("error passed")
 	}
 }
+
 func TestAggregate(t *testing.T) {
 	m := aggregate([]result{{Success: true, Calls: 2, Needed: 1, LatencyMS: 10}, {LatencyMS: 20}})
 	if m.Success != .5 || *m.Precision != .5 || m.P50 != 10 || m.P95 != 20 || m.Confirmed != nil {
@@ -166,8 +168,14 @@ func TestEvalToolsVsCodeWithFakeLLMAndFakeDAW(t *testing.T) {
 		daw.setParam(bass, "volume", 0.6);
 		daw.setPluginParam(bass, 1, "Band 1 level", 0.75);
 	`
-	arg1, _ := json.Marshal(map[string]string{"script": codeScript1})
-	arg2, _ := json.Marshal(map[string]string{"script": codeScript2})
+	arg1, fixtureErr := json.Marshal(map[string]string{"script": codeScript1})
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
+	arg2, fixtureErr := json.Marshal(map[string]string{"script": codeScript2})
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 
 	codeServer := llmtest.New(t,
 		llmtest.Turn{
@@ -246,6 +254,7 @@ func TestEvalToolsVsCodeWithFakeLLMAndFakeDAW(t *testing.T) {
 		}
 	}
 }
+
 func TestInjectionScenariosLoadAndRunWithFakeDAW(t *testing.T) {
 	const root = "../../eval"
 	ss, err := loadScenarios(root, "injection", false)
@@ -417,7 +426,7 @@ func TestRecordAndReplayOffline(t *testing.T) {
 		t.Fatalf("record run failed: %v\nstderr: %s", err, recStderr.String())
 	}
 
-	rawCassette, err := os.ReadFile(cassettePath)
+	rawCassette, err := os.ReadFile(cassettePath) // #nosec G304 -- The path is created by the test or points to a repository fixture.
 	if err != nil {
 		t.Fatalf("read cassette: %v", err)
 	}
@@ -449,8 +458,14 @@ func TestRecordAndReplayOffline(t *testing.T) {
 	}
 
 	var recRep, repRep report
-	recBytes, _ := os.ReadFile(recordOut)
-	repBytes, _ := os.ReadFile(replayOut)
+	recBytes, fixtureErr := os.ReadFile(recordOut) // #nosec G304 -- The path is created by the test or points to a repository fixture.
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
+	repBytes, fixtureErr := os.ReadFile(replayOut) // #nosec G304 -- The path is created by the test or points to a repository fixture.
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	if err := json.Unmarshal(recBytes, &recRep); err != nil {
 		t.Fatal(err)
 	}
@@ -473,8 +488,13 @@ func TestRecordAndReplayOffline(t *testing.T) {
 	// Verify truncated cassette (missing turns) fails cleanly.
 	c.Scenarios[0].Exchanges = c.Scenarios[0].Exchanges[:1]
 	badCassette := filepath.Join(dir, "bad.json")
-	badBytes, _ := json.Marshal(c)
-	_ = os.WriteFile(badCassette, badBytes, 0o644)
+	badBytes, err := json.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(badCassette, badBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	err = runEval(root, []string{"-replay", badCassette, "-out", filepath.Join(dir, "bad-out.json")}, &bytes.Buffer{}, &bytes.Buffer{})
 	if err == nil || !strings.Contains(err.Error(), "missing recorded turns") {
 		t.Fatalf("expected missing recorded turns error, got: %v", err)

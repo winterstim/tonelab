@@ -23,24 +23,7 @@ func AssertClientContract(t *testing.T, client daw.Client) {
 	t.Helper()
 
 	t.Run("describes its own parameters", func(t *testing.T) {
-		params, err := daw.ParametersOf(client)
-		if err != nil {
-			t.Fatalf("a client must be able to describe itself: %v", err)
-		}
-		if len(params) == 0 {
-			t.Fatal("a client reporting no parameters cannot be driven at all")
-		}
-
-		seen := map[string]bool{}
-		for _, param := range params {
-			if param.Name == "" {
-				t.Error("a parameter without a name cannot be resolved")
-			}
-			if seen[param.Name] {
-				t.Errorf("%q is reported twice, so resolution is ambiguous", param.Name)
-			}
-			seen[param.Name] = true
-		}
+		assertParameterCatalog(t, client)
 	})
 
 	t.Run("rejects a parameter it does not have", func(t *testing.T) {
@@ -52,7 +35,10 @@ func AssertClientContract(t *testing.T, client daw.Client) {
 	})
 
 	t.Run("rejects a value of the wrong kind", func(t *testing.T) {
-		params, _ := daw.ParametersOf(client)
+		params, err := daw.ParametersOf(client)
+		if err != nil {
+			t.Fatal(err)
+		}
 
 		for _, param := range params {
 			wrong := any(true)
@@ -94,7 +80,10 @@ func AssertClientContract(t *testing.T, client daw.Client) {
 	})
 
 	t.Run("accepts what it says it accepts", func(t *testing.T) {
-		params, _ := daw.ParametersOf(client)
+		params, err := daw.ParametersOf(client)
+		if err != nil {
+			t.Fatal(err)
+		}
 
 		for _, param := range params {
 			value := any(0.5)
@@ -110,6 +99,28 @@ func AssertClientContract(t *testing.T, client daw.Client) {
 			}
 		}
 	})
+}
+
+func assertParameterCatalog(t *testing.T, client daw.Client) {
+	t.Helper()
+	params, err := daw.ParametersOf(client)
+	if err != nil {
+		t.Fatalf("a client must be able to describe itself: %v", err)
+	}
+	if len(params) == 0 {
+		t.Fatal("a client reporting no parameters cannot be driven at all")
+	}
+
+	seen := map[string]bool{}
+	for _, param := range params {
+		if param.Name == "" {
+			t.Error("a parameter without a name cannot be resolved")
+		}
+		if seen[param.Name] {
+			t.Errorf("%q is reported twice, so resolution is ambiguous", param.Name)
+		}
+		seen[param.Name] = true
+	}
 }
 
 func firstNumeric(t *testing.T, client daw.Client) string {

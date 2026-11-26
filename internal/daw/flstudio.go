@@ -49,6 +49,7 @@ type flSlot struct {
 
 var _ Client = (*FLStudio)(nil)
 
+// NewFLStudio starts listening for replies on the supplied MIDI link.
 func NewFLStudio(link midi.Link) *FLStudio {
 	f := &FLStudio{link: link, waiting: map[int]chan map[string]any{}, slots: map[int][]flSlot{}, expected: map[string]any{}}
 	// The registry builds a backend before anything is connected; with no
@@ -234,8 +235,7 @@ func (f *FLStudio) SetTrackVolume(track int, value float64) error {
 	return f.set(track, "volume", value, value)
 }
 
-// FL pans -1..1; the 0..1 promised here is stretched across it and folded
-// back on read.
+// SetTrackPan maps normalized input to FL Studio's -1 to 1 range.
 func (f *FLStudio) SetTrackPan(track int, value float64) error {
 	if err := validateTrack(track); err != nil {
 		return err
@@ -260,8 +260,7 @@ func (f *FLStudio) SetTrackSolo(track int, soloed bool) error {
 	return f.set(track, "solo", soloed, soloed)
 }
 
-// A send in FL is a route to another mixer track, so the send index is the
-// destination track's number.
+// SetTrackSendVolume takes the destination mixer track as the send index.
 func (f *FLStudio) SetTrackSendVolume(track, send int, value float64) error {
 	if err := validateTrack(track); err != nil {
 		return err
@@ -389,6 +388,7 @@ func (f *FLStudio) LastSeen() time.Time {
 	return time.Unix(0, nanos)
 }
 
+// Observed returns the count of messages received from the DAW.
 func (f *FLStudio) Observed() uint64 { return f.observed.Load() }
 
 func (f *FLStudio) Probe(timeout time.Duration) bool {
@@ -403,151 +403,6 @@ const flParamPage = 512
 // flMaxParams bounds a plugin’s parameter list. It is
 // bounded because a model is not helped by thousands.
 const flMaxParams = 1024
-
-// FXChain lists the loaded slots of a mixer track with their named
-// parameters. FL numbers effects by slot and leaves gaps; the chain is
-// numbered without them, and the slot each number stood for is kept for
-// the reads and writes that follow. Parameter numbers are FL's own
-// indices plus one, since the list is sparse: FL's wrapper for a
-// third-party plugin reports every parameter nameless (measured on an
-// Audio Unit reverb: values present, names empty) and appends a MIDI
-// controller map, "MIDI CC #n" then "MIDI Channel n", to every wrapped
-// plugin. A
-// nameless parameter cannot be found by name, so it is left out, and the
-// map is not the plugin's.
-func (f *FLStudio) FXChain(track int, timeout time.Duration) ([]FX, error) {
-	if err := validateTrack(track); err != nil {
-		return nil, err
-	}
-	reply, err := f.ask(timeout, map[string]any{"op": "fx", "track": track})
-	if err != nil {
-		return nil, err
-	}
-	list, _ := reply["fx"].([]any)
-	chain := make([]FX, 0, len(list))
-	slots := make([]flSlot, 0, len(list))
-	for _, item := range list {
-		entry, _ := item.(map[string]any)
-		slot, _ := numeric(entry["slot"])
-		index, _ := numeric(entry["channel"])
-		name, _ := entry["name"].(string)
-		count, _ := numeric(entry["count"])
-		at := flSlot{index: int(index), slot: int(slot)}
-		params, err := f.namedParams(at, int(count), timeout)
-		if err != nil {
-			return nil, err
-		}
-		slots = append(slots, at)
-		chain = append(chain, FX{Number: len(chain) + 1, Name: name, Params: params})
-	}
-	f.mu.Lock()
-	f.slots[track] = slots
-	f.mu.Unlock()
-	return chain, nil
-}
-
-func (f *FLStudio) namedParams(at flSlot, count int, timeout time.Duration) ([]FXParam, error) {
-	var params []FXParam
-	for from := 0; from < count && len(params) < flMaxParams; from += flParamPage {
-		reply, err := f.ask(timeout, map[string]any{"op": "params", "track": at.track(), "channel": at.index, "slot": at.slot, "from": from, "n": flParamPage})
-		if err != nil {
-			return nil, err
-		}
-		page, _ := reply["params"].([]any)
-		for _, raw := range page {
-			entry, _ := raw.([]any)
-			if len(entry) < 3 {
-				continue
-			}
-			index, _ := numeric(entry[0])
-			name, _ := entry[1].(string)
-			readout, _ := entry[2].(string)
-			if strings.TrimSpace(name) == "" {
-				continue
-			}
-			if strings.HasPrefix(name, "MIDI CC #") || strings.HasPrefix(name, "MIDI Channel ") {
-				return params, nil
-			}
-			kind := KindOfText(readout)
-			steps := 0
-			if kind == "switch" {
-				steps = 2
-			}
-			params = append(params, FXParam{Number: int(index) + 1, Name: name, Kind: kind, Steps: steps})
-			if len(params) == flMaxParams {
-				break
-			}
-		}
-	}
-	return params, nil
-}
-
-func (f *FLStudio) slotOf(track, fx int) (flSlot, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	slots := f.slots[track]
-	if fx < 1 || fx > len(slots) {
-		return flSlot{}, fmt.Errorf("%w: effect %d on track %d has not been enumerated", ErrInvalidFX, fx, track)
-	}
-	return slots[fx-1], nil
-}
-
-// track is what the script's track check wants: a mixer track for an
-// effect. An instrument's channel is not one, so any valid track does.
-func (s flSlot) track() int {
-	if s.slot < 0 {
-		return 0
-	}
-	return s.index
-}
-
-func (f *FLStudio) SetFXParam(track, fx, param int, value float64) error {
-	if err := validateTrack(track); err != nil {
-		return err
-	}
-	if fx < 1 || param < 1 {
-		return ErrInvalidFX
-	}
-	if err := validateNormalized(value); err != nil {
-		return err
-	}
-	at, err := f.slotOf(track, fx)
-	if err != nil {
-		return err
-	}
-	_, err = f.ask(flReplyTimeout, map[string]any{"op": "fxset", "track": at.track(), "channel": at.index, "slot": at.slot, "param": param - 1, "value": value})
-	return err
-}
-
-func (f *FLStudio) ConfirmFXParam(track, fx, param int, timeout time.Duration) (float64, error) {
-	if err := validateTrack(track); err != nil {
-		return 0, err
-	}
-	if fx < 1 || param < 1 {
-		return 0, ErrInvalidFX
-	}
-	at, err := f.slotOf(track, fx)
-	if err != nil {
-		return 0, err
-	}
-	reply, err := f.ask(timeout, map[string]any{"op": "fxget", "track": at.track(), "channel": at.index, "slot": at.slot, "param": param - 1})
-	if err != nil {
-		return 0, err
-	}
-	value, ok := numeric(reply["value"])
-	if !ok || math.IsNaN(value) {
-		return 0, fmt.Errorf("%w: unreadable reply", ErrValueUnknown)
-	}
-	return value, nil
-}
-
-func (f *FLStudio) ReadFXParam(track, fx, param int, timeout time.Duration) (float64, error) {
-	return f.ConfirmFXParam(track, fx, param, timeout)
-}
-
-func (f *FLStudio) GetFXParam(track, fx, param int) (float64, error) {
-	return f.ConfirmFXParam(track, fx, param, flReplyTimeout)
-}
 
 func (f *FLStudio) Close() error {
 	if f.link == nil {
@@ -574,76 +429,14 @@ func (f *FLStudio) Install() (string, error) {
 	}
 	dir := filepath.Join(home, "Documents", "Image-Line", "FL Studio", "Settings", "Hardware", "Tonelab")
 	path := filepath.Join(dir, "device_Tonelab.py")
-	if current, err := os.ReadFile(path); err == nil && string(current) == string(body) {
+	if current, err := os.ReadFile(path); err == nil && string(current) == string(body) { // #nosec G304 -- FL Studio loads its local support script from the user music directory.
 		return path, nil
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o755); err != nil { // #nosec G301 -- The FL Studio support script is a distributable asset without secrets.
 		return "", err
 	}
-	if err := os.WriteFile(path, body, 0o644); err != nil {
+	if err := os.WriteFile(path, body, 0o644); err != nil { // #nosec G306 -- The FL Studio support script is a distributable asset without secrets.
 		return "", err
 	}
 	return path, nil
-}
-
-// ReadTrackSendVolume queries the destination-indexed mixer route directly.
-func (f *FLStudio) ReadTrackSendVolume(track, destination int, timeout time.Duration) (float64, error) {
-	state, err := f.ReadSendState(track, destination, timeout)
-	return state.Value, err
-}
-
-func (f *FLStudio) RemoveSend(track, destination int) error {
-	if err := validateTrack(track); err != nil {
-		return err
-	}
-	if destination < 1 {
-		return ErrInvalidSend
-	}
-	_, err := f.ask(flReplyTimeout, map[string]any{"op": "routeremove", "track": track, "to": destination})
-	return err
-}
-
-func (f *FLStudio) ReadSendState(track, destination int, timeout time.Duration) (SendState, error) {
-	if err := validateTrack(track); err != nil {
-		return SendState{}, err
-	}
-	if destination < 1 {
-		return SendState{}, ErrInvalidSend
-	}
-	reply, err := f.ask(timeout, map[string]any{"op": "routeget", "track": track, "to": destination})
-	if err != nil {
-		return SendState{}, err
-	}
-	value, ok := reply["value"].(float64)
-	if !ok {
-		return SendState{}, ErrValueUnknown
-	}
-	routed, ok := reply["routed"].(bool)
-	if !ok {
-		return SendState{}, ErrValueUnknown
-	}
-	return SendState{Routed: routed, Value: value}, nil
-}
-
-func (f *FLStudio) VersionInfo(timeout time.Duration) (VersionInfo, error) {
-	reply, err := f.ask(timeout, map[string]any{"op": "ping"})
-	if err != nil {
-		return VersionInfo{}, err
-	}
-	version, _ := reply["fl_version"].(string)
-	api, _ := numeric(reply["scripting_api"])
-	return VersionInfo{FLVersion: version, ScriptingAPI: int(api)}, nil
-}
-
-func (f *FLStudio) TransportState(timeout time.Duration) (TransportState, error) {
-	reply, err := f.ask(timeout, map[string]any{"op": "transport_state"})
-	if err != nil {
-		return TransportState{}, err
-	}
-	playing, ok := reply["playing"].(bool)
-	position, hasPosition := numeric(reply["position"])
-	if !ok || !hasPosition {
-		return TransportState{}, ErrValueUnknown
-	}
-	return TransportState{Playing: playing, Position: position}, nil
 }

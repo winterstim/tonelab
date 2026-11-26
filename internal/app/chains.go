@@ -17,6 +17,7 @@ type chainStore struct {
 	daw  string
 }
 
+// NewChainStore keeps the observed effects between runs at the supplied path.
 func NewChainStore(path, dawName string) *chainStore {
 	return &chainStore{path: path, daw: dawName}
 }

@@ -6,9 +6,12 @@ import (
 )
 
 var (
+	// ErrUnknownParam indicates that the DAW backend lacks the requested parameter.
 	ErrUnknownParam = errors.New("daw: unknown parameter")
-	ErrParamKind    = errors.New("daw: wrong value type for parameter")
-	ErrNotReadable  = errors.New("daw: parameter cannot be read back")
+	// ErrParamKind means the value does not match the parameter kind.
+	ErrParamKind = errors.New("daw: wrong value type for parameter")
+	// ErrNotReadable marks a control whose value the backend cannot confirm.
+	ErrNotReadable = errors.New("daw: parameter cannot be read back")
 )
 
 // Kind lets a caller validate a value without knowing the parameter, which
@@ -16,8 +19,10 @@ var (
 type Kind int
 
 const (
+	// Numeric identifies a parameter with a normalized numeric value.
 	Numeric Kind = iota // normalized 0.0-1.0
-	Toggle              // on/off
+	// Toggle identifies a boolean parameter.
+	Toggle // on/off
 )
 
 func (k Kind) String() string {

@@ -49,31 +49,23 @@ func sendDefinitions() []Tool {
 	return definitions
 }
 
+type sendArgs struct {
+	Track       int      `json:"track_id"`
+	Destination int      `json:"destination"`
+	Value       *float64 `json:"value"`
+	DB          *float64 `json:"db"`
+}
+
 func (t *Tools) sendLevel(ctx context.Context, name string, args json.RawMessage) Result {
-	var req struct {
-		Track       int      `json:"track_id"`
-		Destination int      `json:"destination"`
-		Value       *float64 `json:"value"`
-		DB          *float64 `json:"db"`
-	}
+	var req sendArgs
 	writing := name == "set_send_level"
-	removing := name == "remove_send"
+	changing := writing || name == "remove_send"
 	if json.Unmarshal(args, &req) != nil || req.Track < 1 || req.Destination < 1 {
 		return invalidArguments("Use positive track and destination IDs and a value between 0 and 1 for a level write.")
 	}
 	if writing {
-		if (req.DB == nil) == (req.Value == nil) {
-			return invalidArguments("Specify exactly one of value or db.")
-		}
-		if req.DB != nil {
-			value, err := daw.VolumeFromDB(*req.DB)
-			if err != nil {
-				return invalidArguments("Send dB must be between -100 and +5.6.")
-			}
-			req.Value = &value
-		}
-		if *req.Value < 0 || *req.Value > 1 {
-			return invalidArguments("Send value must be between 0 and 1.")
+		if rejected := validateSendValue(&req); rejected != nil {
+			return *rejected
 		}
 	}
 
@@ -81,12 +73,12 @@ func (t *Tools) sendLevel(ctx context.Context, name string, args json.RawMessage
 	if !ok {
 		return domainFailure(daw.ErrNotReadable)
 	}
-	if writing || removing {
+	if changing {
 		if errRes := t.guardUnnamedTrack(ctx, req.Track); errRes != nil {
 			return *errRes
 		}
 	}
-	if t.dryRun && (writing || removing) {
+	if t.dryRun && changing {
 		return Result{Value: Planned{Description: fmt.Sprintf("%s from track %d to track %d", name, req.Track, req.Destination)}}
 	}
 	read := func() (daw.SendState, error) { return source.ReadSendState(req.Track, req.Destination, confirmTimeout) }
@@ -94,13 +86,17 @@ func (t *Tools) sendLevel(ctx context.Context, name string, args json.RawMessage
 	if err != nil {
 		return domainFailure(err)
 	}
-	if !writing && !removing {
+	if !changing {
 		return Result{Value: old}
 	}
 	desired := daw.SendState{}
 	if writing {
 		desired = daw.SendState{Routed: true, Value: *req.Value}
 	}
+	return t.writeSend(ctx, req, source, read, old, desired)
+}
+
+func (t *Tools) writeSend(ctx context.Context, req sendArgs, source sendReader, read func() (daw.SendState, error), old, desired daw.SendState) Result {
 	write := func(state daw.SendState) error {
 		if state.Routed {
 			return t.daw.SetTrackSendVolume(req.Track, req.Destination, state.Value)
@@ -129,4 +125,21 @@ func (t *Tools) sendLevel(ctx context.Context, name string, args json.RawMessage
 		applied.Confirmed = actual
 	}
 	return Result{Value: applied}
+}
+
+func validateSendValue(req *sendArgs) *Result {
+	if (req.DB == nil) == (req.Value == nil) {
+		return rejectedMixerValue("Specify exactly one of value or db.")
+	}
+	if req.DB != nil {
+		value, err := daw.VolumeFromDB(*req.DB)
+		if err != nil {
+			return rejectedMixerValue("Send dB must be between -100 and +5.6.")
+		}
+		req.Value = &value
+	}
+	if *req.Value < 0 || *req.Value > 1 {
+		return rejectedMixerValue("Send value must be between 0 and 1.")
+	}
+	return nil
 }

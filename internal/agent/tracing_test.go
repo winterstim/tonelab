@@ -1,6 +1,7 @@
 package agent_test
 
 import (
+	"context"
 	"testing"
 
 	"github.com/winterstim/tonelab/internal/agent"
@@ -15,7 +16,12 @@ func TestTurnSpans(t *testing.T) {
 	provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
 	previous := otel.GetTracerProvider()
 	otel.SetTracerProvider(provider)
-	t.Cleanup(func() { otel.SetTracerProvider(previous); _ = provider.Shutdown(t.Context()) })
+	t.Cleanup(func() {
+		otel.SetTracerProvider(previous)
+		if err := provider.Shutdown(context.WithoutCancel(t.Context())); err != nil {
+			t.Error(err)
+		}
+	})
 	o, _ := newOrchestrator(t, newFakeDAW(),
 		llmtest.Turn{ToolCalls: []llmtest.ToolCall{{ID: "1", Name: "set_param", Arguments: `{"track_id":2,"param_name":"volume","value":0.3}`}}},
 		llmtest.Turn{Content: "Done", Usage: map[string]any{"prompt_tokens": 100, "completion_tokens": 20, "prompt_tokens_details": map[string]any{"cached_tokens": 30}}})
@@ -95,7 +101,12 @@ func TestApplySpans(t *testing.T) {
 	provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
 	previous := otel.GetTracerProvider()
 	otel.SetTracerProvider(provider)
-	t.Cleanup(func() { otel.SetTracerProvider(previous); _ = provider.Shutdown(t.Context()) })
+	t.Cleanup(func() {
+		otel.SetTracerProvider(previous)
+		if err := provider.Shutdown(context.WithoutCancel(t.Context())); err != nil {
+			t.Error(err)
+		}
+	})
 
 	o := agent.NewOrchestrator(agent.Config{Model: "apply-model"}, agent.NewTools(newFakeDAW()))
 	response := o.Apply([]agent.PlannedCall{{Tool: "set_param", Arguments: `{"track_id":1,"param_name":"mute","value":true}`}})

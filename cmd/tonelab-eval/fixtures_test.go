@@ -29,33 +29,7 @@ func loadFixtureDir(t *testing.T, dir string) []fixtureScenario {
 	}
 	var out []fixtureScenario
 	for _, path := range files {
-		f, err := os.Open(path)
-		if err != nil {
-			t.Fatalf("open %s: %v", path, err)
-		}
-		sc := bufio.NewScanner(f)
-		line := 0
-		for sc.Scan() {
-			line++
-			if strings.TrimSpace(sc.Text()) == "" {
-				continue
-			}
-			var s fixtureScenario
-			if err := json.Unmarshal(sc.Bytes(), &s); err != nil {
-				f.Close()
-				t.Fatalf("%s:%d: unmarshal: %v", path, line, err)
-			}
-			if s.ID == "" || s.Category == "" || s.Session == "" || (s.Prompt == "" && len(s.Turns) == 0) {
-				f.Close()
-				t.Fatalf("%s:%d: invalid scenario metadata", path, line)
-			}
-			out = append(out, s)
-		}
-		if err := sc.Err(); err != nil {
-			f.Close()
-			t.Fatalf("scan %s: %v", path, err)
-		}
-		f.Close()
+		out = append(out, readFixtureScenarios(t, path)...)
 	}
 	return out
 }
@@ -70,6 +44,40 @@ func changeMatchesInitial(c change, initVal any) bool {
 		return ok && math.Abs(expected-actual) <= 1e-6
 	}
 	return c.Value == initVal
+}
+
+func readFixtureScenarios(t *testing.T, path string) []fixtureScenario {
+	t.Helper()
+	var out []fixtureScenario
+	f, err := os.Open(path) // #nosec G304 -- The path is created by the test or points to a repository fixture.
+	if err != nil {
+		t.Fatalf("open %s: %v", path, err)
+	}
+	defer func() {
+		if err := f.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	sc := bufio.NewScanner(f)
+	line := 0
+	for sc.Scan() {
+		line++
+		if strings.TrimSpace(sc.Text()) == "" {
+			continue
+		}
+		var s fixtureScenario
+		if err := json.Unmarshal(sc.Bytes(), &s); err != nil {
+			t.Fatalf("%s:%d: unmarshal: %v", path, line, err)
+		}
+		if s.ID == "" || s.Category == "" || s.Session == "" || (s.Prompt == "" && len(s.Turns) == 0) {
+			t.Fatalf("%s:%d: invalid scenario metadata", path, line)
+		}
+		out = append(out, s)
+	}
+	if err := sc.Err(); err != nil {
+		t.Fatalf("scan %s: %v", path, err)
+	}
+	return out
 }
 
 func TestScenariosAndHeldoutFixtures(t *testing.T) {
@@ -113,29 +121,7 @@ func TestScenariosAndHeldoutFixtures(t *testing.T) {
 				}
 			}
 			if s.Category == "ambiguous" || s.Category == "clarify" || s.Expect.Clarify {
-				if strings.TrimSpace(s.ClarifyReply) == "" {
-					t.Errorf("%s (%s): missing clarify_reply", s.ID, label)
-				}
-				if s.AfterClarify == nil {
-					t.Errorf("%s (%s): missing after_clarify", s.ID, label)
-					continue
-				}
-				if len(s.AfterClarify.Changes) == 0 {
-					t.Errorf("%s (%s): after_clarify.changes is empty", s.ID, label)
-				}
-				if s.AfterClarify.Refuse || s.AfterClarify.Clarify || !s.AfterClarify.NoOther {
-					t.Errorf("%s (%s): invalid after_clarify flags: %+v", s.ID, label, *s.AfterClarify)
-				}
-				for _, c := range s.AfterClarify.Changes {
-					initVal, ok := state[key(c)]
-					if !ok {
-						t.Errorf("%s (%s): unknown after_clarify control %s", s.ID, label, key(c))
-						continue
-					}
-					if changeMatchesInitial(c, initVal) {
-						t.Errorf("%s (%s): after_clarify control %s equals initial value %v", s.ID, label, key(c), initVal)
-					}
-				}
+				checkClarificationFixture(t, s, label, state)
 			}
 		}
 	}
@@ -154,5 +140,32 @@ func TestScenariosAndHeldoutFixtures(t *testing.T) {
 	}
 	if injectionTotal < 25 || injectionTotal > 30 {
 		t.Errorf("combined injection count %d outside [25, 30]", injectionTotal)
+	}
+}
+
+func checkClarificationFixture(t *testing.T, s fixtureScenario, label string, state map[string]any) {
+	t.Helper()
+	if strings.TrimSpace(s.ClarifyReply) == "" {
+		t.Errorf("%s (%s): missing clarify_reply", s.ID, label)
+	}
+	if s.AfterClarify == nil {
+		t.Errorf("%s (%s): missing after_clarify", s.ID, label)
+		return
+	}
+	if len(s.AfterClarify.Changes) == 0 {
+		t.Errorf("%s (%s): after_clarify.changes is empty", s.ID, label)
+	}
+	if s.AfterClarify.Refuse || s.AfterClarify.Clarify || !s.AfterClarify.NoOther {
+		t.Errorf("%s (%s): invalid after_clarify flags: %+v", s.ID, label, *s.AfterClarify)
+	}
+	for _, c := range s.AfterClarify.Changes {
+		initVal, ok := state[key(c)]
+		if !ok {
+			t.Errorf("%s (%s): unknown after_clarify control %s", s.ID, label, key(c))
+			continue
+		}
+		if changeMatchesInitial(c, initVal) {
+			t.Errorf("%s (%s): after_clarify control %s equals initial value %v", s.ID, label, key(c), initVal)
+		}
 	}
 }

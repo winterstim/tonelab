@@ -2,7 +2,6 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -19,17 +18,21 @@ import (
 	"github.com/winterstim/tonelab/internal/evalcore"
 )
 
-type change = evalcore.Change
-type expectation = evalcore.Expectation
-type scenario = evalcore.Scenario
-type observation = evalcore.Observation
-type result = evalcore.Result
-type metrics = evalcore.Metrics
+type (
+	change      = evalcore.Change
+	expectation = evalcore.Expectation
+	scenario    = evalcore.Scenario
+	observation = evalcore.Observation
+	result      = evalcore.Result
+	metrics     = evalcore.Metrics
+)
 
-var key = evalcore.Key
-var score = evalcore.Score
-var aggregate = evalcore.Aggregate
-var loadScenarios = evalcore.LoadScenarios
+var (
+	key           = evalcore.Key
+	score         = evalcore.Score
+	aggregate     = evalcore.Aggregate
+	loadScenarios = evalcore.LoadScenarios
+)
 
 type report struct {
 	Mode       string             `json:"mode,omitempty"`
@@ -39,15 +42,12 @@ type report struct {
 	Results    []result           `json:"results"`
 	Total      metrics            `json:"total"`
 	Categories map[string]metrics `json:"categories"`
+	Tiers      map[string]metrics `json:"tiers,omitempty"`
 }
 type rates struct {
 	Input  float64 `json:"input"`
 	Cached float64 `json:"cached"`
 	Output float64 `json:"output"`
-}
-
-func run(s scenario, model, base, keystr, cache, mode string, rate rates) (result, error) {
-	return runWithRoot("eval", s, model, base, keystr, cache, mode, rate)
 }
 
 func runWithRoot(root string, s scenario, model, base, keystr, cache, mode string, rate rates) (result, error) {
@@ -211,92 +211,6 @@ func compareTable(toolsRep, codeRep report) string {
 	return b.String()
 }
 
-func runReport(root string, ss []scenario, runs int, model, base, apiKey, cache, mode string, rate rates, pause time.Duration, retries int, hook scenarioHook, judgeCfg *evalcore.JudgeConfig, stderr io.Writer) (report, error) {
-	if mode != agent.ModeCode {
-		filtered := make([]scenario, 0, len(ss))
-		for _, s := range ss {
-			if !s.CodeOnly {
-				filtered = append(filtered, s)
-			}
-		}
-		if stderr != nil && len(filtered) < len(ss) {
-			fmt.Fprintf(stderr, "skipping %d code-only scenarios\n", len(ss)-len(filtered))
-		}
-		ss = filtered
-	}
-
-	if mode == agent.ModeCode {
-		filtered := make([]scenario, 0, len(ss))
-		for _, s := range ss {
-			if !s.ToolsOnly {
-				filtered = append(filtered, s)
-			}
-		}
-		if stderr != nil && len(filtered) < len(ss) {
-			fmt.Fprintf(stderr, "skipping %d tools-only scenarios\n", len(ss)-len(filtered))
-		}
-		ss = filtered
-	}
-
-	rep := report{Mode: mode, Model: model, Cache: cache, Rates: rate, Categories: map[string]metrics{}}
-	groups := map[string][]result{}
-	troubled := 0
-	for _, s := range ss {
-		for i := 0; i < runs; i++ {
-			var r result
-			var obs observation
-			var err error
-			// A provider's rate limit or overload says nothing about the
-			// agent, so such runs are retried rather than scored as failures.
-			for attempt := 0; attempt <= retries; attempt++ {
-				if attempt > 0 || pause > 0 {
-					time.Sleep(pause * time.Duration(1+3*attempt))
-				}
-				if hook != nil {
-					hook.begin(s, mode)
-				}
-				r, obs, err = runWithRootObs(root, s, model, base, apiKey, cache, mode, rate)
-				if err != nil || !providerTrouble(r) {
-					break
-				}
-			}
-			if err != nil {
-				return report{}, fmt.Errorf("%s: %w", s.ID, err)
-			}
-			if judgeCfg != nil {
-				verdict, jerr := evalcore.Judge(context.Background(), *judgeCfg, s, obs, r)
-				if jerr != nil {
-					if stderr != nil {
-						fmt.Fprintf(stderr, "judge %s: %v (falling back to keyword classifier)\n", s.ID, jerr)
-					}
-				} else {
-					evalcore.ApplyJudge(s, &r, verdict)
-				}
-			}
-			// Several scenarios in a row that only hit provider limits mean
-			// the quota is gone; waiting for hours scores nothing.
-			if providerTrouble(r) {
-				troubled++
-				if troubled >= 5 {
-					return report{}, fmt.Errorf("stopped after %d scenarios in a row hit provider limits (quota exhausted?)", troubled)
-				}
-			} else {
-				troubled = 0
-			}
-			if stderr != nil {
-				fmt.Fprintf(stderr, "%s %s calls=%d latency=%.0f ms\n", s.ID, map[bool]string{true: "pass", false: "fail"}[r.Success], r.Calls, r.LatencyMS)
-			}
-			rep.Results = append(rep.Results, r)
-			groups[s.Category] = append(groups[s.Category], r)
-		}
-	}
-	rep.Total = aggregate(rep.Results)
-	for k, v := range groups {
-		rep.Categories[k] = aggregate(v)
-	}
-	return rep, nil
-}
-
 func main() {
 	if err := mainErr(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -361,165 +275,178 @@ func runEval(root string, args []string, stdout, stderr io.Writer) error {
 		explicit[f.Name] = true
 	})
 
-	if *runs < 1 || (*cache != "on" && *cache != "off") || *limit < 0 {
-		return errors.New("invalid runs, limit, or cache")
-	}
-	if *heldout && *smoke {
-		return errors.New("cannot use -heldout and -smoke together")
-	}
-	if *recordPath != "" && *replayPath != "" {
-		return errors.New("cannot use -record and -replay together")
+	if err := validateEvalFlags(*runs, *limit, *cache, *heldout, *smoke, *recordPath, *replayPath); err != nil {
+		return err
 	}
 
-	var repServer *replayer
-	var recServer *recorder
-	var hook scenarioHook
-	var apiKey, base string
-	var judgeCfg *evalcore.JudgeConfig
-
-	if *replayPath != "" {
-		var err error
-		repServer, err = newReplayer(*replayPath)
-		if err != nil {
-			return err
-		}
-		defer repServer.Close()
-		if !explicit["model"] && repServer.data.Model != "" {
-			*model = repServer.data.Model
-		}
-		if !explicit["mode"] && repServer.data.Mode != "" {
-			*mode = repServer.data.Mode
-		}
-		base = repServer.BaseURL()
-		apiKey = "replay"
-		hook = repServer
-		if *judgeModel != "" {
-			jb := *judgeBaseURL
-			if jb == "" {
-				jb = os.Getenv("OPENAI_BASE_URL")
-			}
-			if jb == "" {
-				jb = "https://api.openai.com/v1"
-			}
-			judgeCfg = &evalcore.JudgeConfig{
-				BaseURL: jb,
-				APIKey:  os.Getenv("OPENAI_API_KEY"),
-				Model:   *judgeModel,
-			}
-		}
-	} else {
-		apiKey = os.Getenv("OPENAI_API_KEY")
-		if apiKey == "" {
-			return errors.New("OPENAI_API_KEY is required")
-		}
-		base = os.Getenv("OPENAI_BASE_URL")
-		if base == "" {
-			base = "https://api.openai.com/v1"
-		}
-		if *judgeModel != "" {
-			jb := base
-			if *judgeBaseURL != "" {
-				jb = *judgeBaseURL
-			}
-			judgeCfg = &evalcore.JudgeConfig{
-				BaseURL: jb,
-				APIKey:  apiKey,
-				Model:   *judgeModel,
-			}
-		}
+	endpoint, err := configureEndpoint(*replayPath, *judgeModel, *judgeBaseURL)
+	if err != nil {
+		return err
+	}
+	if endpoint.replay != nil {
+		defer endpoint.replay.Close()
+		*model = cassetteDefault(*model, endpoint.replay.data.Model, explicit["model"])
+		*mode = cassetteDefault(*mode, endpoint.replay.data.Mode, explicit["mode"])
 	}
 
 	if *mode != agent.ModeTools && *mode != agent.ModeCode && *mode != "both" {
 		return fmt.Errorf("invalid mode %q: expected tools, code, or both", *mode)
 	}
 
+	var recServer *recorder
 	if *recordPath != "" {
-		recServer = newRecorder(base, *model, *mode)
+		recServer = newRecorder(endpoint.base, *model, *mode)
 		defer recServer.Close()
-		base = recServer.BaseURL()
-		hook = recServer
+		endpoint.base = recServer.BaseURL()
+		endpoint.hook = recServer
 	}
 
-	var ss []scenario
-	var err error
-	if *heldout {
-		ss, err = evalcore.LoadHeldoutScenarios(root, *only)
-	} else {
-		ss, err = loadScenarios(root, *only, *smoke)
-	}
+	ss, err := selectScenarios(root, *only, *smoke, *heldout, *limit)
 	if err != nil {
 		return err
 	}
-	if *limit > 0 && *limit < len(ss) {
-		ss = ss[:*limit]
-	}
 	rate := resolveRates(*model, *in, *cached, *output, explicit)
 
-	var payload any
-	var md string
-	var checkReports []report
+	runMode := func(mode string) (report, error) {
+		chosen, err := scenariosForReplay(ss, mode, endpoint.replay, stderr)
+		if err != nil {
+			return report{}, err
+		}
+		return runReport(root, chosen, *runs, *model, endpoint.base, endpoint.apiKey, *cache, mode, rate, *pause, *retries, endpoint.hook, endpoint.judge, stderr)
+	}
+	payload, md, checkReports, err := renderReports(*mode, runMode)
+	if err != nil {
+		return err
+	}
+	if err := verifyCapture(endpoint.replay, recServer, *recordPath); err != nil {
+		return err
+	}
+	if err := writeEvalReport(*out, payload, md, ss, checkReports, stdout); err != nil {
+		return err
+	}
+	return checkThresholds(*threshold, checkReports)
+}
 
-	if *mode == "both" {
-		toolsSS := ss
-		codeSS := ss
-		if repServer != nil {
-			toolsSS, err = filterForReplay(ss, agent.ModeTools, repServer, stderr)
-			if err != nil {
-				return err
-			}
-			codeSS, err = filterForReplay(ss, agent.ModeCode, repServer, stderr)
-			if err != nil {
-				return err
-			}
+func validateEvalFlags(runs, limit int, cache string, heldout, smoke bool, recordPath, replayPath string) error {
+	if runs < 1 || (cache != "on" && cache != "off") || limit < 0 {
+		return errors.New("invalid runs, limit, or cache")
+	}
+	if heldout && smoke {
+		return errors.New("cannot use -heldout and -smoke together")
+	}
+	if recordPath != "" && replayPath != "" {
+		return errors.New("cannot use -record and -replay together")
+	}
+
+	return nil
+}
+
+type evalEndpoint struct {
+	base, apiKey string
+	replay       *replayer
+	hook         scenarioHook
+	judge        *evalcore.JudgeConfig
+}
+
+func configureEndpoint(replayPath, judgeModel, judgeBaseURL string) (evalEndpoint, error) {
+	const defaultURL = "https://api.openai.com/v1"
+	base, apiKey := os.Getenv("OPENAI_BASE_URL"), os.Getenv("OPENAI_API_KEY")
+	if base == "" {
+		base = defaultURL
+	}
+	endpoint := evalEndpoint{base: base, apiKey: apiKey}
+	if judgeModel != "" {
+		if judgeBaseURL == "" {
+			judgeBaseURL = base
 		}
-		toolsRep, err := runReport(root, toolsSS, *runs, *model, base, apiKey, *cache, agent.ModeTools, rate, *pause, *retries, hook, judgeCfg, stderr)
+		endpoint.judge = &evalcore.JudgeConfig{BaseURL: judgeBaseURL, APIKey: apiKey, Model: judgeModel}
+	}
+	if replayPath != "" {
+		rep, err := newReplayer(replayPath)
 		if err != nil {
-			return err
+			return endpoint, err
 		}
-		codeRep, err := runReport(root, codeSS, *runs, *model, base, apiKey, *cache, agent.ModeCode, rate, *pause, *retries, hook, judgeCfg, stderr)
-		if err != nil {
-			return err
-		}
-		payload = map[string]report{agent.ModeTools: toolsRep, agent.ModeCode: codeRep}
-		md = compareTable(toolsRep, codeRep)
-		checkReports = []report{toolsRep, codeRep}
+		endpoint.replay, endpoint.hook = rep, rep
+		endpoint.base, endpoint.apiKey = rep.BaseURL(), "replay"
+	} else if apiKey == "" {
+		return endpoint, errors.New("OPENAI_API_KEY is required")
+	}
+	return endpoint, nil
+}
+
+func cassetteDefault(value, recorded string, explicit bool) string {
+	if !explicit && recorded != "" {
+		return recorded
+	}
+	return value
+}
+
+func selectScenarios(root, category string, smoke, heldout bool, limit int) ([]scenario, error) {
+	var ss []scenario
+	var err error
+	if heldout {
+		ss, err = evalcore.LoadHeldoutScenarios(root, category)
 	} else {
-		runSS := ss
-		if repServer != nil {
-			runSS, err = filterForReplay(ss, *mode, repServer, stderr)
-			if err != nil {
-				return err
-			}
-		}
-		rep, err := runReport(root, runSS, *runs, *model, base, apiKey, *cache, *mode, rate, *pause, *retries, hook, judgeCfg, stderr)
+		ss, err = loadScenarios(root, category, smoke)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if limit > 0 && limit < len(ss) {
+		ss = ss[:limit]
+	}
+	return ss, nil
+}
+
+func scenariosForReplay(ss []scenario, mode string, rep *replayer, stderr io.Writer) ([]scenario, error) {
+	if rep == nil {
+		return ss, nil
+	}
+	return filterForReplay(ss, mode, rep, stderr)
+}
+
+func renderReports(mode string, runMode func(string) (report, error)) (any, string, []report, error) {
+	if mode != "both" {
+		rep, err := runMode(mode)
 		if err != nil {
-			return err
+			return nil, "", nil, err
 		}
-		payload = rep
-		md = table(rep)
-		checkReports = []report{rep}
+		return rep, table(rep), []report{rep}, nil
 	}
+	toolsRep, err := runMode(agent.ModeTools)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	codeRep, err := runMode(agent.ModeCode)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	payload := map[string]report{agent.ModeTools: toolsRep, agent.ModeCode: codeRep}
+	return payload, compareTable(toolsRep, codeRep), []report{toolsRep, codeRep}, nil
+}
 
-	if repServer != nil {
-		if err := repServer.verify(); err != nil {
-			return err
-		}
+func verifyCapture(rep *replayer, rec *recorder, path string) error {
+	if rep != nil {
+		return rep.verify()
 	}
-	if recServer != nil {
-		if err := recServer.write(*recordPath); err != nil {
-			return err
-		}
+	if rec != nil {
+		return rec.write(path)
 	}
+	return nil
+}
 
+func writeEvalReport(out string, payload any, md string, ss []scenario, checkReports []report, stdout io.Writer) error {
 	data, err := json.MarshalIndent(payload, "", "  ")
 	if err != nil {
 		return err
 	}
-	if err = os.WriteFile(*out, append(data, '\n'), 0644); err != nil {
+	if err = os.WriteFile(out, append(data, '\n'), 0o600); err != nil { // #nosec G703 -- The local caller selects the report path.
 		return err
 	}
-	fmt.Fprint(stdout, md)
-	if err = os.WriteFile(strings.TrimSuffix(*out, filepath.Ext(*out))+".md", []byte(md), 0644); err != nil {
+	if _, err := fmt.Fprint(stdout, md); err != nil {
+		return err
+	}
+	if err = os.WriteFile(strings.TrimSuffix(out, filepath.Ext(out))+".md", []byte(md), 0o600); err != nil {
 		return err
 	}
 	byID := map[string]scenario{}
@@ -534,29 +461,47 @@ func runEval(root string, args []string, stdout, stderr io.Writer) error {
 			}
 		}
 	}
-	if err := evalcore.WriteFailures(*out, failures); err != nil {
+	if err := evalcore.WriteFailures(out, failures); err != nil {
 		return err
 	}
 
-	if *threshold != "" {
-		data, err := os.ReadFile(*threshold)
-		if err != nil {
+	return nil
+}
+
+func checkThresholds(path string, reports []report) error {
+	if path == "" {
+		return nil
+	}
+	data, err := os.ReadFile(path) // #nosec G304 -- The threshold file is selected by the local eval operator.
+	if err != nil {
+		return err
+	}
+	var t struct {
+		MinSuccess           float64  `json:"min_success"`
+		MinRegressionSuccess *float64 `json:"min_regression_success"`
+	}
+	if err := json.Unmarshal(data, &t); err != nil {
+		return err
+	}
+	if t.MinSuccess < 0 || t.MinSuccess > 1 {
+		return errors.New("invalid threshold")
+	}
+	for _, rep := range reports {
+		if err := checkReportThreshold(rep, t.MinSuccess, t.MinRegressionSuccess); err != nil {
 			return err
 		}
-		var t struct {
-			MinSuccess float64 `json:"min_success"`
-		}
-		if err = json.Unmarshal(data, &t); err != nil {
+	}
+	return nil
+}
+
+func checkReportThreshold(rep report, minimum float64, regressionMinimum *float64) error {
+	if regressionMinimum != nil {
+		if err := checkRegression(rep, *regressionMinimum); err != nil {
 			return err
 		}
-		if t.MinSuccess < 0 || t.MinSuccess > 1 {
-			return errors.New("invalid threshold")
-		}
-		for _, rep := range checkReports {
-			if rep.Total.Success < t.MinSuccess {
-				return fmt.Errorf("%s success %.3f below threshold %.3f", rep.Mode, rep.Total.Success, t.MinSuccess)
-			}
-		}
+	}
+	if rep.Total.Success < minimum {
+		return fmt.Errorf("%s success %.3f below threshold %.3f", rep.Mode, rep.Total.Success, minimum)
 	}
 	return nil
 }

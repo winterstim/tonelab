@@ -61,6 +61,7 @@ type Agent struct {
 	Mode string `json:"mode,omitempty"`
 }
 
+// Config contains persisted DAW, model, and search settings.
 type Config struct {
 	LLM    LLM                    `json:"llm"`
 	DAW    DAW                    `json:"daw"`
@@ -89,10 +90,12 @@ func (c Config) String() string {
 		c.Search.Provider, searchKey)
 }
 
+// LocalLLM returns the configuration for a local model endpoint.
 func LocalLLM() LLM {
 	return LLM{BaseURL: "http://localhost:11434/v1", Model: "qwen2.5"}
 }
 
+// SearchConfig returns search settings after applying defaults.
 func (c Config) SearchConfig() search.Config {
 	return search.Config{Provider: c.Search.Provider, APIKey: c.Search.APIKey, BaseURL: c.Search.BaseURL}
 }
@@ -116,7 +119,7 @@ func Path() (string, error) {
 // a fault, so a template is written and the user is pointed at it: an error
 // about a path they have never seen is a dead end.
 func Load(path string) (Config, error) {
-	body, err := os.ReadFile(path)
+	body, err := os.ReadFile(path) // #nosec G304 -- The local operator may select a config file outside the default directory.
 	if errors.Is(err, os.ErrNotExist) {
 		if writeErr := writeTemplate(path); writeErr != nil {
 			return Config{}, fmt.Errorf("config: %s does not exist and could not be created: %w", path, writeErr)

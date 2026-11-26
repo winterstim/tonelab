@@ -1,6 +1,9 @@
 package app
 
 import (
+	"errors"
+	"log"
+
 	"github.com/winterstim/tonelab/internal/config"
 	"github.com/winterstim/tonelab/internal/daw"
 	"github.com/winterstim/tonelab/internal/daw/dawtest"
@@ -20,8 +23,11 @@ func OpenDAW(settings config.Config) (daw.Client, func(), error) {
 	}
 	client, err := daw.New(settings.DAW.Backend, port)
 	if err != nil {
-		port.Close()
-		return nil, nil, err
+		return nil, nil, errors.Join(err, port.Close())
 	}
-	return client, func() { port.Close() }, nil
+	return client, func() {
+		if err := port.Close(); err != nil {
+			log.Printf("[tonelab] close MIDI port: %v", err)
+		}
+	}, nil
 }

@@ -14,7 +14,9 @@ import (
 // nobody reads.
 func describeStep(step app.JournalStep) (call, result string) {
 	args := map[string]any{}
-	json.Unmarshal([]byte(step.Arguments), &args)
+	if json.Unmarshal([]byte(step.Arguments), &args) != nil {
+		return step.Tool, summarize(step)
+	}
 	track := fmt.Sprint(args["track_id"])
 	name := fmt.Sprint(args["param_name"])
 	switch step.Tool {
@@ -76,29 +78,34 @@ func summarize(step app.JournalStep) string {
 	case []any:
 		return plural(len(v), "result")
 	case map[string]any:
-		if matches, ok := v["matches"].([]any); ok {
-			return plural(len(matches), "match")
-		}
-		if fx, ok := v["fx"].([]any); ok {
-			return plural(len(fx), "effect")
-		}
-		if confirmed, ok := v["confirmed"]; ok {
-			return "confirmed " + format(confirmed)
-		}
-		if would, ok := v["would"].(string); ok {
-			return "would " + would
-		}
-		if note, ok := v["note"].(string); ok {
-			return note
-		}
-		if reading, ok := v["value"]; ok {
-			return format(reading)
-		}
-		if text, ok := v["text"].(string); ok {
-			return fmt.Sprintf("%d characters", len(text))
-		}
+		return summarizeFields(v)
 	}
 	return strings.TrimSpace(fmt.Sprint(value))
+}
+
+func summarizeFields(v map[string]any) string {
+	if matches, ok := v["matches"].([]any); ok {
+		return plural(len(matches), "match")
+	}
+	if fx, ok := v["fx"].([]any); ok {
+		return plural(len(fx), "effect")
+	}
+	if confirmed, ok := v["confirmed"]; ok {
+		return "confirmed " + format(confirmed)
+	}
+	if would, ok := v["would"].(string); ok {
+		return "would " + would
+	}
+	if note, ok := v["note"].(string); ok {
+		return note
+	}
+	if reading, ok := v["value"]; ok {
+		return format(reading)
+	}
+	if text, ok := v["text"].(string); ok {
+		return fmt.Sprintf("%d characters", len(text))
+	}
+	return strings.TrimSpace(fmt.Sprint(v))
 }
 
 func plural(n int, noun string) string {

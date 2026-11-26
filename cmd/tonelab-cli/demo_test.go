@@ -11,7 +11,7 @@ import (
 )
 
 func TestDemoStatusStartsWithoutMIDIOrExistingConfig(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "go", "run", ".", "-demo", "-json", "status")
 	cmd.Env = append(os.Environ(), "TONELAB_CONFIG="+filepath.Join(t.TempDir(), "config.json"))

@@ -13,7 +13,11 @@ func TestKeychainRoundTrip(t *testing.T) {
 	}
 	k := keychain{}
 	name := "test-roundtrip"
-	defer k.Delete(name)
+	defer func() {
+		if err := k.Delete(name); err != nil {
+			t.Error(err)
+		}
+	}()
 	if err := k.Set(name, "one"); err != nil {
 		t.Fatal(err)
 	}

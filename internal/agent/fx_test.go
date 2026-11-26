@@ -109,7 +109,10 @@ func TestListFXNamesWithoutDumping(t *testing.T) {
 	if result.Error != nil {
 		t.Fatalf("expected success, got %+v", result.Error)
 	}
-	text, _ := json.Marshal(result.Value)
+	text, fixtureErr := json.Marshal(result.Value)
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	if !strings.Contains(string(text), `"Amp Sim"`) || !strings.Contains(string(text), `"Reverb"`) {
 		t.Fatalf("expected the effect names, got %s", text)
 	}
@@ -264,7 +267,10 @@ func TestFindParamsCarriesTheKind(t *testing.T) {
 	if matches[0].Name != "Bypass" || matches[0].Kind != "switch" || matches[0].Steps != 2 {
 		t.Fatalf("expected Bypass as a two-step switch, got %+v", matches[0])
 	}
-	text, _ := json.Marshal(matches[0])
+	text, fixtureErr := json.Marshal(matches[0])
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	if !strings.Contains(string(text), `"kind":"switch"`) {
 		t.Fatalf("the kind must reach the model: %s", text)
 	}
@@ -319,7 +325,10 @@ func TestFXAndParamNamesAreSanitizedAndMarkedAsData(t *testing.T) {
 	if strings.ContainsAny(sanitizedParamName, "\r\n\t\x1b\x7f") || len([]rune(sanitizedParamName)) > 64 {
 		t.Fatalf("unexpected sanitized plugin param name: %q", sanitizedParamName)
 	}
-	argBytes, _ := json.Marshal(map[string]any{"track_id": 1, "fx_id": 1, "name": sanitizedParamName, "value": 0.75})
+	argBytes, fixtureErr := json.Marshal(map[string]any{"track_id": 1, "fx_id": 1, "name": sanitizedParamName, "value": 0.75})
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	setPlugin := tools.CallMCP(t.Context(), "set_plugin_param", argBytes)
 	if setPlugin.Error != nil {
 		t.Fatalf("set_plugin_param with sanitized name failed: %+v", setPlugin.Error)

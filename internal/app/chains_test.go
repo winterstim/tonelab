@@ -21,7 +21,9 @@ func TestChainStoreRoundTripsPerDAW(t *testing.T) {
 		t.Fatal(err)
 	}
 	if runtime.GOOS != "windows" {
-		if info, _ := os.Stat(path); info.Mode().Perm() != 0o600 {
+		if info, fixtureErr := os.Stat(path); fixtureErr != nil {
+			t.Fatal(fixtureErr)
+		} else if info.Mode().Perm() != 0o600 {
 			t.Fatalf("chains are project contents, want 0600, got %o", info.Mode().Perm())
 		}
 	}

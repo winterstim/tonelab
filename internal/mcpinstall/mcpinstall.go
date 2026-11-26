@@ -9,10 +9,12 @@ package mcpinstall
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -51,7 +53,7 @@ func (o Outcome) String() string {
 // what a command's exit status should say.
 func Print(w io.Writer, outcomes []Outcome) (done bool) {
 	for _, outcome := range outcomes {
-		fmt.Fprintln(w, outcome)
+		fmt.Fprintln(w, outcome) //nolint:errcheck // The outcome reflects installer success even if the display pipe is closed.
 		done = done || outcome.Done
 	}
 	return done
@@ -71,7 +73,10 @@ type Env struct {
 
 // System is this machine's.
 func System() Env {
-	home, _ := os.UserHomeDir()
+	home, err := os.UserHomeDir()
+	if err != nil {
+		log.Printf("detect installer home: %v", err)
+	}
 	return Env{
 		Home:      home,
 		AppData:   os.Getenv("APPDATA"),
@@ -79,7 +84,7 @@ func System() Env {
 		GOOS:      runtime.GOOS,
 		LookPath:  exec.LookPath,
 		Run: func(name string, args ...string) error {
-			output, err := exec.Command(name, args...).CombinedOutput()
+			output, err := exec.CommandContext(context.Background(), name, args...).CombinedOutput() // #nosec G204 -- The caller selects a locally installed host and supplies its installer arguments.
 			if err != nil {
 				return fmt.Errorf("%w: %s", err, bytes.TrimSpace(output))
 			}
@@ -101,11 +106,11 @@ var hosts = []host{
 		present: func(e Env) bool { return exists(claudeDesktopDir(e)) },
 		install: func(e Env, s Server) (string, error) {
 			path := filepath.Join(claudeDesktopDir(e), "claude_desktop_config.json")
-			return path + "; restart Claude Desktop to load it", setJSON(path, "mcpServers", &s)
+			return path + "; restart Claude Desktop to load it", setJSON(path, &s)
 		},
 		remove: func(e Env) (string, error) {
 			path := filepath.Join(claudeDesktopDir(e), "claude_desktop_config.json")
-			return path, setJSON(path, "mcpServers", nil)
+			return path, setJSON(path, nil)
 		},
 	},
 	{
@@ -118,7 +123,7 @@ var hosts = []host{
 			}
 			// Removed first, so a second install moves the entry to this
 			// binary rather than failing on the name.
-			_ = e.Run(claude, "mcp", "remove", "--scope", "user", Name)
+			_ = e.Run(claude, "mcp", "remove", "--scope", "user", Name) //nolint:errcheck // A first install has no entry to remove.
 			args := append([]string{"mcp", "add", "--scope", "user", Name, "--", s.Command}, s.Args...)
 			return "added for every project, with claude mcp add", e.Run(claude, args...)
 		},
@@ -150,11 +155,11 @@ var hosts = []host{
 		present: func(e Env) bool { return exists(filepath.Join(e.Home, ".cursor")) },
 		install: func(e Env, s Server) (string, error) {
 			path := filepath.Join(e.Home, ".cursor", "mcp.json")
-			return path, setJSON(path, "mcpServers", &s)
+			return path, setJSON(path, &s)
 		},
 		remove: func(e Env) (string, error) {
 			path := filepath.Join(e.Home, ".cursor", "mcp.json")
-			return path, setJSON(path, "mcpServers", nil)
+			return path, setJSON(path, nil)
 		},
 	},
 }
@@ -224,12 +229,13 @@ func codexDir(e Env) string {
 	return filepath.Join(e.Home, ".codex")
 }
 
-// setJSON sets or, for nil, deletes our entry under key, leaving the rest
+// setJSON sets or, for nil, deletes our entry under mcpServers, leaving the rest
 // of the file as it was in content. Key order and spacing are the encoder's
 // afterwards, which is why the old file is kept beside it.
-func setJSON(path, key string, server *Server) error {
+func setJSON(path string, server *Server) error {
+	const key = "mcpServers"
 	document := map[string]any{}
-	old, err := os.ReadFile(path)
+	old, err := os.ReadFile(path) // #nosec G304 -- Installer paths come from the local host configuration.
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		if server == nil {
@@ -278,7 +284,7 @@ var codexTable = regexp.MustCompile(`^\s*\[\s*mcp_servers\s*\.\s*("tonelab"|tone
 // setTOML rewrites only our table in Codex's config, line by line: the
 // rest of the file, comments included, is left exactly as it was.
 func setTOML(path string, server *Server) error {
-	old, err := os.ReadFile(path)
+	old, err := os.ReadFile(path) // #nosec G304 -- Installer paths come from the local host configuration.
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -297,22 +303,26 @@ func setTOML(path string, server *Server) error {
 	}
 	text := strings.Join(kept, "")
 	if server != nil {
-		if text != "" && !strings.HasSuffix(text, "\n") {
-			text += "\n"
-		}
-		if text != "" && !strings.HasSuffix(text, "\n\n") {
-			text += "\n"
-		}
-		args := make([]string, len(server.Args))
-		for i, arg := range server.Args {
-			args[i] = quote(arg)
-		}
-		text += fmt.Sprintf("[mcp_servers.%s]\ncommand = %s\nargs = [%s]\n", Name, quote(server.Command), strings.Join(args, ", "))
+		text = appendServerTable(text, server)
 	}
 	if text == string(old) {
 		return nil
 	}
 	return replace(path, old, []byte(text))
+}
+
+func appendServerTable(text string, server *Server) string {
+	if text != "" && !strings.HasSuffix(text, "\n") {
+		text += "\n"
+	}
+	if text != "" && !strings.HasSuffix(text, "\n\n") {
+		text += "\n"
+	}
+	args := make([]string, len(server.Args))
+	for i, arg := range server.Args {
+		args[i] = quote(arg)
+	}
+	return text + fmt.Sprintf("[mcp_servers.%s]\ncommand = %s\nargs = [%s]\n", Name, quote(server.Command), strings.Join(args, ", "))
 }
 
 // quote is a TOML basic string. JSON's escapes are a subset of TOML's, and
@@ -321,7 +331,9 @@ func quote(s string) string {
 	var buffer bytes.Buffer
 	encoder := json.NewEncoder(&buffer)
 	encoder.SetEscapeHTML(false)
-	encoder.Encode(s)
+	if err := encoder.Encode(s); err != nil {
+		panic(err) // Encoding a string into a bytes.Buffer cannot fail.
+	}
 	return strings.TrimSpace(buffer.String())
 }
 
@@ -350,7 +362,7 @@ func replace(path string, old, body []byte) error {
 		return err
 	}
 	if old != nil {
-		if err := os.WriteFile(path+".bak", old, mode); err != nil {
+		if err := os.WriteFile(path+".bak", old, mode); err != nil { // #nosec G703 -- The installer creates a sibling temporary file for atomic replacement of the selected local config.
 			return err
 		}
 	}
@@ -358,14 +370,16 @@ func replace(path string, old, body []byte) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(temp.Name())
+	defer func() {
+		if err := os.Remove(temp.Name()); err != nil && !errors.Is(err, os.ErrNotExist) {
+			log.Printf("remove installer temporary file: %v", err)
+		}
+	}()
 	if _, err := temp.Write(body); err != nil {
-		temp.Close()
-		return err
+		return errors.Join(err, temp.Close())
 	}
 	if err := temp.Chmod(mode); err != nil && runtime.GOOS != "windows" {
-		temp.Close()
-		return err
+		return errors.Join(err, temp.Close())
 	}
 	if err := temp.Close(); err != nil {
 		return err

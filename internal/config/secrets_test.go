@@ -28,11 +28,16 @@ func TestKeysMoveFromFileToStore(t *testing.T) {
 	if got.LLM.APIKey != "sk-old" {
 		t.Fatalf("key not loaded: %q", got.LLM.APIKey)
 	}
-	onDisk, _ := os.ReadFile(path)
+	onDisk, fixtureErr := os.ReadFile(path) // #nosec G304 -- The path is created by the test or points to a repository fixture.
+	if fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	}
 	if strings.Contains(string(onDisk), "sk-old") {
 		t.Fatalf("key still in file: %s", onDisk)
 	}
-	if v, _ := secrets.Default.Get("llm-api-key"); v != "sk-old" {
+	if v, fixtureErr := secrets.Default.Get("llm-api-key"); fixtureErr != nil {
+		t.Fatal(fixtureErr)
+	} else if v != "sk-old" {
 		t.Fatalf("key not in store: %q", v)
 	}
 	// Loads again from the store alone.
@@ -46,11 +51,15 @@ func TestEnvironmentOverridesStore(t *testing.T) {
 	old := secrets.Default
 	secrets.Default = secrets.NewMemory()
 	defer func() { secrets.Default = old }()
-	secrets.Default.Set("llm-api-key", "from-store")
+	if err := secrets.Default.Set("llm-api-key", "from-store"); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv(config.LLMKeyEnv, "from-env")
 
 	path := filepath.Join(t.TempDir(), "config.json")
-	os.WriteFile(path, []byte(`{"llm":{"base_url":"http://x/v1","model":"m"},"daw":{"backend":"flstudio"}}`), 0o600)
+	if err := os.WriteFile(path, []byte(`{"llm":{"base_url":"http://x/v1","model":"m"},"daw":{"backend":"flstudio"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	got, err := config.Load(path)
 	if err != nil || got.LLM.APIKey != "from-env" {
 		t.Fatalf("got %q %v", got.LLM.APIKey, err)
