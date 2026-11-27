@@ -1,8 +1,8 @@
 name: CI
 
 on:
-  push:
-  pull_request:
+  # Run by hand: macOS minutes are scarce, and `task ci` runs the same checks locally.
+  workflow_dispatch:
 
 jobs:
   macos:
@@ -33,6 +33,8 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+      - name: Frontend bindings
+        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0-beta.16 && wails3 generate bindings -clean=true -ts -i
       - name: Frontend checks
         run: npm --prefix frontend ci && npm --prefix frontend run ci
 
