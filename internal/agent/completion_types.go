@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 )
 
-// Wire types, named for the fields the API actually uses. Kept private because
+// Wire types, named for the fields the API uses. Kept private because
 // nothing outside this package should think in the endpoint's vocabulary.
 type message struct {
 	Role       string     `json:"role"`

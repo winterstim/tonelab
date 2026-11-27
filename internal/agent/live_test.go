@@ -2,7 +2,7 @@
 
 // Against a real language model endpoint, behind a build tag because it needs
 // one configured. The fake endpoint proves our wire handling; only this proves
-// a model actually drives the tools we wrote for it.
+// a model drives the tools we wrote for it.
 //
 //	go test -tags llm -count=1 ./internal/agent/...
 package agent_test

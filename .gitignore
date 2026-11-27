@@ -39,3 +39,13 @@ build/darwin/Assets.car
 /tonelab-cli
 __pycache__/
 *.pyc
+
+# agent instructions stay local
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+
+# demo recording runtime files
+build/demo/*
+!build/demo/demo.tape
+!build/demo/config.json

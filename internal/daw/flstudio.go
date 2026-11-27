@@ -432,6 +432,11 @@ var flScript embed.FS
 // not asked to reload for nothing. The user still assigns the "Tonelab"
 // input to it once in FL's MIDI settings; a script cannot do that itself.
 func (f *FLStudio) Install() (string, error) {
+	return InstallFLScript()
+}
+
+// InstallFLScript is Install without a running backend, for setup commands.
+func InstallFLScript() (string, error) {
 	body, err := flScript.ReadFile("flstudio/device_Tonelab.py")
 	if err != nil {
 		return "", err

@@ -12,7 +12,7 @@ import (
 	"github.com/winterstim/tonelab/internal/daw"
 )
 
-// asBool reads a switch from what models actually send. Observed live: asked
+// asBool reads a switch from what models send. Observed live: asked
 // to mute a track, a model sent "true" and then 1, and each refusal cost a
 // full retry against a slow model while the user waited.
 //

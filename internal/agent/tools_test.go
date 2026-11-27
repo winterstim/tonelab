@@ -134,7 +134,7 @@ func (f *fakeDAW) ConfirmParam(track int, name string, timeout time.Duration) (a
 }
 
 // Mirrors the real backend's asynchrony rather than answering instantly, so
-// this fake cannot hide the timing the DAW actually imposes.
+// this fake cannot hide the timing the DAW imposes.
 func (f *fakeDAW) ReadParam(track int, name string, timeout time.Duration) (any, error) {
 	f.refreshed = append(f.refreshed, track)
 	if err := f.errs["get"]; err != nil {
@@ -305,7 +305,7 @@ func TestMalformedCallsStayStructured(t *testing.T) {
 	}
 }
 
-// The schema is what the model is told; the Go checks are what actually runs.
+// The schema is what the model is told; the Go checks are what runs.
 // They are two statements of one rule, so a test holds them together.
 func TestSchemaAndValidationAgreeOnRequiredFields(t *testing.T) {
 	tools := agent.NewTools(newFakeDAW())
@@ -333,7 +333,7 @@ func TestSchemaAndValidationAgreeOnRequiredFields(t *testing.T) {
 }
 
 // A DAW slower than the timeout must report the value as unknown rather than
-// hang an agent turn, which is the failure the caller can actually act on.
+// hang an agent turn, which is the failure the caller can act on.
 func TestSlowDAWTimesOutAsUnknown(t *testing.T) {
 	backend := newFakeDAW()
 	backend.readDelay = time.Hour

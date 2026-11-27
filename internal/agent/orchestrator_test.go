@@ -42,7 +42,7 @@ func TestCommandReachesTheDAW(t *testing.T) {
 	}
 }
 
-// The tools we advertise must match what the model is actually given, since a
+// The tools we advertise must match what the model is given, since a
 // mismatch is invisible until a model calls something that does not exist.
 func TestToolsAreSentToTheModel(t *testing.T) {
 	backend := newFakeDAW()
@@ -325,7 +325,7 @@ func TestLongRateLimitsAreNotWaitedOut(t *testing.T) {
 
 // A model whose tool-call format is wrong tends to stay wrong. Correcting it
 // forever would spend the whole step budget and then report "too many steps",
-// hiding the reason the turn actually failed.
+// hiding the reason the turn failed.
 func TestPersistentSchemaRejectionsReportTheirRealCause(t *testing.T) {
 	rejection := llmtest.Turn{
 		Status: 400,

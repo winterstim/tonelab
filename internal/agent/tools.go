@@ -1,6 +1,6 @@
 // Package agent exposes the DAW command layer as tools an LLM can call. It
 // adds three things that layer deliberately lacks: input schemas, validation
-// of what a model actually sent, and failures expressed as codes the model can
+// of what a model sent, and failures expressed as codes the model can
 // branch on rather than prose it would have to interpret.
 package agent
 
@@ -63,7 +63,7 @@ const (
 	Reverts
 )
 
-// InputSchemaJSON is what actually goes on the wire, and what tests inspect.
+// InputSchemaJSON is what goes on the wire, and what tests inspect.
 func (t Tool) InputSchemaJSON() string {
 	encoded, err := json.Marshal(t.InputSchema)
 	if err != nil {
@@ -180,7 +180,7 @@ func (t *Tools) AgentDefinitions() []Tool {
 }
 
 // parameterNames reads the backend rather than a constant, so the model is
-// told what this DAW actually supports.
+// told what this DAW supports.
 func (t *Tools) parameterNames() string {
 	params, err := daw.ParametersOf(t.daw)
 	if err != nil {

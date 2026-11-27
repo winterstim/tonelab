@@ -1,8 +1,8 @@
 # frontend/src
 
 The window, on React with Tailwind v4 and shadcn/ui components owned here
-(`components/ui`). Three views (chat, history, settings) kept mounted and
-shown one at a time; everything worth deciding lives in Go, reached through
+(`components/ui`). Two views, chat and settings, with conversations in the
+sidebar; everything worth deciding lives in Go, reached through
 `services.ts`, the one door to the Wails bindings.
 
 Light by default, dark on the site's palette. Failure is weight and the

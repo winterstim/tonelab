@@ -4,6 +4,7 @@
 // it refuses what the backend refuses. A fake kinder than the backend is
 // worse than none, so each behaviour here mirrors one in internal/app.
 import type {
+
     AgentError,
     AgentResponse,
     ChatMessage,
@@ -16,6 +17,8 @@ import type {
     Settings,
     SettingsResult,
 } from "../../bindings/github.com/winterstim/tonelab/internal/app/models";
+
+const noUsage = { UsageCalls: 0, Cost: 0, CostKnown: false, SessionCost: 0, SessionCostKnown: false };
 
 type Thread = Conversation & { Messages: ChatMessage[] };
 
@@ -123,6 +126,7 @@ async function turn(text: string, preview: boolean): Promise<AgentResponse> {
         Plan: preview ? orNull(script.plan ?? []) : null,
         Changed: preview ? null : (script.changed ?? null),
         Error: script.error ?? null,
+        ...noUsage,
     };
     world.plan = preview ? (script.plan ?? null) : null;
     thread.Messages.push({
@@ -150,10 +154,10 @@ export const AgentService = {
         await tick();
         const thread = current();
         if (!world.plan) {
-            return { Message: "", Conversation: thread.ID, Steps: null, Plan: null, Changed: null, Error: { Code: "no_plan", Message: "There is no plan to apply." } };
+            return { Message: "", Conversation: thread.ID, Steps: null, Plan: null, Changed: null, Error: { Code: "no_plan", Message: "There is no plan to apply." }, ...noUsage };
         }
         world.plan = null;
-        const response: AgentResponse = { Message: "Applied.", Conversation: thread.ID, Steps: null, Plan: null, Changed: world.next.changed ?? null, Error: null };
+        const response: AgentResponse = { Message: "Applied.", Conversation: thread.ID, Steps: null, Plan: null, Changed: world.next.changed ?? null, Error: null, ...noUsage };
         world.next = {};
         thread.Messages.push({ From: "tonelab", Text: response.Message, Changed: response.Changed, Plan: null, Error: null });
         return response;
@@ -161,7 +165,7 @@ export const AgentService = {
     async Stop(): Promise<AgentResponse> {
         await tick();
         world.stopped++;
-        return { Message: "", Conversation: "", Steps: null, Plan: null, Changed: null, Error: null };
+        return { Message: "", Conversation: "", Steps: null, Plan: null, Changed: null, Error: null, ...noUsage };
     },
     async Undo(): Promise<AgentResponse> {
         await tick();
@@ -169,11 +173,11 @@ export const AgentService = {
         const thread = current();
         const message = "The DAW reversed its last change.";
         thread.Messages.push({ From: "tonelab", Text: message, Changed: null, Plan: null, Error: null });
-        return { Message: message, Conversation: thread.ID, Steps: null, Plan: null, Changed: null, Error: null };
+        return { Message: message, Conversation: thread.ID, Steps: null, Plan: null, Changed: null, Error: null, ...noUsage };
     },
     async Forget(): Promise<AgentResponse> {
         await tick();
-        return { Message: "", Conversation: "", Steps: null, Plan: null, Changed: null, Error: null };
+        return { Message: "", Conversation: "", Steps: null, Plan: null, Changed: null, Error: null, ...noUsage };
     },
     async GetDAWStatus(): Promise<DAWStatus> {
         await tick();
@@ -209,7 +213,7 @@ export const AgentService = {
         await tick();
         const thread = world.threads.find((t) => t.ID === id);
         if (thread) thread.Title = name;
-        return { Message: "", Conversation: id, Steps: null, Plan: null, Changed: null, Error: null };
+        return { Message: "", Conversation: id, Steps: null, Plan: null, Changed: null, Error: null, ...noUsage };
     },
     async DeleteConversation(id: string): Promise<Conversation> {
         await tick();

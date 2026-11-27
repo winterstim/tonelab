@@ -26,7 +26,7 @@ func (w *UndoWindow) Call(ctx context.Context, now time.Time, scriptID, name str
 		ctx = agent.ScriptWrites(ctx, scriptID)
 	}
 	// Every tool goes through the window: reads record nothing, so only
-	// calls that actually write join or start a group.
+	// calls that write join or start a group.
 	switch {
 	case name == "undo" || name == "run_script":
 		w.group = nil

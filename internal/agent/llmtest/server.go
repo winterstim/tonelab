@@ -91,7 +91,7 @@ func (s *Server) BaseURL() string {
 	return s.URL + "/v1"
 }
 
-// Requests returns what the client actually sent.
+// Requests returns what the client sent.
 func (s *Server) Requests() []Request {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -34,7 +34,7 @@ const maxRateLimitWaits = 5
 const maxWaitForRateLimit = 60 * time.Second
 
 // maxRemembered is how many past exchanges a turn carries. Enough for the
-// follow-ups a conversation actually produces ("a bit more", "now the drums
+// follow-ups a conversation produces ("a bit more", "now the drums
 // too"), short enough that a long session neither costs a fortune in tokens
 // nor buries the current request in history.
 const maxRemembered = 4
@@ -91,7 +91,7 @@ type Response struct {
 	// when the model only answered a question.
 	Changed []Change
 
-	// Steps is what the turn actually did, tool by tool. Recorded for the
+	// Steps is what the turn did, tool by tool. Recorded for the
 	// user rather than for debugging: an agent that changes someone's project
 	// has to be answerable for what it did, and the model's own summary is
 	// the one account that cannot be checked.

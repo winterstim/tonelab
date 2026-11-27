@@ -25,7 +25,7 @@ func New(name string, link midi.Link) (Client, error) {
 }
 
 // Backends is what a settings screen offers, so the list cannot drift from
-// what is actually registered.
+// what is registered.
 func Backends() []string {
 	names := make([]string, 0, len(backends))
 	for name := range backends {

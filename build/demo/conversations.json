@@ -1,0 +1,122 @@
+{
+  "active": "c1795792209597791000-1",
+  "threads": [
+    {
+      "ID": "c1795792209597791000-1",
+      "Title": "vocals down 3 dB, send the bass to the rev…",
+      "Started": "15:10",
+      "Messages": [
+        {
+          "From": "you",
+          "Text": "vocals down 3 dB, send the bass to the reverb track and mute the hats",
+          "Changed": null,
+          "Plan": null,
+          "Error": null
+        },
+        {
+          "From": "tonelab",
+          "Text": "Done for vocals, but I couldn't complete the other two:\n\n- **Vocals:** Lowered 3 dB from -1.47 dB to -4.47 dB on track 2.\n\n- **Bass -\u003e Reverb:** I checked the session - there are only 3 mixer tracks: Master, Guitar, and Vocals. I couldn't find a track named \"bass\" or a track named \"reverb\" to create the send.\n\n- **Mute hats:** I also couldn't find a track named \"hats\" (checked mixer and channel rack - only Guitar DI and Vocals Mic exist).\n\nIf those parts are named differently, let me know the exact track names and I can set the send and mute.",
+          "Changed": [
+            {
+              "Track": 2,
+              "Param": "volume",
+              "Requested": 0.6489411764705882,
+              "NewValue": 0.6489411764705882,
+              "Note": ""
+            }
+          ],
+          "Plan": null,
+          "Error": null
+        },
+        {
+          "From": "you",
+          "Text": "vocals down 3 dB and pan the guitar 30% left",
+          "Changed": null,
+          "Plan": null,
+          "Error": null
+        },
+        {
+          "From": "tonelab",
+          "Text": "Done:\n\n- **Vocals** (Track 2): lowered from -1.47 dB to **-4.47 dB** (-3 dB)\n- **Guitar** (Track 1): panned to **30% left**",
+          "Changed": [
+            {
+              "Track": 2,
+              "Param": "volume",
+              "Requested": 0.6489411764705882,
+              "NewValue": 0.6489411764705882,
+              "Note": ""
+            },
+            {
+              "Track": 1,
+              "Param": "pan",
+              "Requested": 0.35,
+              "NewValue": 0.35,
+              "Note": ""
+            }
+          ],
+          "Plan": null,
+          "Error": null
+        },
+        {
+          "From": "you",
+          "Text": "vocals down 3 dB and pan the guitar 30% left",
+          "Changed": null,
+          "Plan": null,
+          "Error": null
+        },
+        {
+          "From": "tonelab",
+          "Text": "Done:\n\n- **Vocals** (Track 2): lowered from -1.47 dB to **-4.47 dB** (-3 dB)\n- **Guitar** (Track 1): panned to **30% left**",
+          "Changed": [
+            {
+              "Track": 2,
+              "Param": "volume",
+              "Requested": 0.6489411764705882,
+              "NewValue": 0.6489411764705882,
+              "Note": ""
+            },
+            {
+              "Track": 1,
+              "Param": "pan",
+              "Requested": 0.35,
+              "NewValue": 0.35,
+              "Note": ""
+            }
+          ],
+          "Plan": null,
+          "Error": null
+        },
+        {
+          "From": "you",
+          "Text": "vocals down 3 dB and pan the guitar 30% left",
+          "Changed": null,
+          "Plan": null,
+          "Error": null
+        },
+        {
+          "From": "tonelab",
+          "Text": "Done:\n\n- **Vocals** (Track 2): lowered from -1.47 dB to **-4.47 dB** (-3 dB)\n- **Guitar** (Track 1): panned to **30% left**",
+          "Changed": [
+            {
+              "Track": 2,
+              "Param": "volume",
+              "Requested": 0.6489411764705882,
+              "NewValue": 0.6489411764705882,
+              "Note": ""
+            },
+            {
+              "Track": 1,
+              "Param": "pan",
+              "Requested": 0.35,
+              "NewValue": 0.35,
+              "Note": ""
+            }
+          ],
+          "Plan": null,
+          "Error": null
+        }
+      ]
+    }
+  ],
+  "memory": {}
+}

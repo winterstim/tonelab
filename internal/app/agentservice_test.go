@@ -340,7 +340,7 @@ func TestStopEndsTheTurnInFlight(t *testing.T) {
 		done <- err
 	}()
 
-	// Wait until the turn is actually running, or Stop would find nothing.
+	// Wait until the turn is running, or Stop would find nothing.
 	deadline := time.Now().Add(time.Second)
 	for brain.seen() == "" {
 

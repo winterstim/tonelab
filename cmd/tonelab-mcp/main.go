@@ -13,6 +13,7 @@ import (
 	"syscall"
 
 	"github.com/winterstim/tonelab/internal/config"
+	"github.com/winterstim/tonelab/internal/daw"
 	"github.com/winterstim/tonelab/internal/mcpinstall"
 	"github.com/winterstim/tonelab/internal/mcpstdio"
 	"github.com/winterstim/tonelab/internal/version"
@@ -48,6 +49,9 @@ func main() {
 		executable, err := os.Executable()
 		if err != nil {
 			fail(err)
+		}
+		if args[0] == "install" {
+			installFLScript()
 		}
 		os.Exit(report(args[0], mcpinstall.Server{Command: executable}, args[1:]))
 	case "settings":
@@ -95,6 +99,17 @@ func report(action string, server mcpinstall.Server, only []string) int {
 		return 1
 	}
 	return 0
+}
+
+// installFLScript puts the controller script in FL's hardware folder now,
+// so FL lists Tonelab before any host has started the server.
+func installFLScript() {
+	path, err := daw.InstallFLScript()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "tonelab-mcp: FL Studio script:", err)
+		return
+	}
+	fmt.Println("FL Studio script:", path)
 }
 
 func fail(err error) {

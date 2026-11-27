@@ -1,0 +1,5 @@
+{
+  "llm":   { "base_url": "https://api.meta.ai/v1", "model": "muse-spark-1.1" },
+  "daw":   { "backend": "flstudio" },
+  "agent": { "mode": "tools" }
+}

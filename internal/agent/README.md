@@ -13,8 +13,7 @@ Values are coerced by the parameter's kind, from what models actually send
 (`"-6dB"`, `"loud"`). `TestValueRepresentationPolicy` is the table.
 
 `Orchestrator` drives any OpenAI-compatible endpoint at temperature 0, bounded
-in steps and in schema retries, waiting once for a quota that refills in
-seconds. Memory is per conversation and bounded; failed turns are not
+in steps and in schema retries, waiting out up to five short rate limits. Memory is per conversation and bounded; failed turns are not
 remembered. Preview runs a separate orchestrator with the changing tools
 disarmed and keeps the plan executable, so `Apply` replays what the user saw
 rather than asking the model again.

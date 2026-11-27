@@ -211,6 +211,7 @@ func usage() {
   --json         machine-readable output for one-shot commands
   --quiet        hide the backend log
 
+  /settings in the interactive prompt sets the model endpoint, model and API key.
   /theme in the interactive prompt picks the look: fire, lagoon, emerald, white, black, adaptive; add light or dark for the background.
 
 Settings come from the same config file the desktop app uses; TONELAB_CONFIG

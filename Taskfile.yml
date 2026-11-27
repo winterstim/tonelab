@@ -50,6 +50,17 @@ tasks:
       - task: darwin:package
       - task: build:cli
 
+  setup:
+    summary: Builds Tonelab, adds it to the MCP hosts on this Mac and puts its script in FL Studio.
+    cmds:
+      - task: build:cli
+      - '{{.BIN_DIR}}/tonelab-mcp install'
+      - cmd: |
+          echo
+          echo "Last step, once, in FL Studio: Options > MIDI Settings > Refresh device list,"
+          echo "then pick the Tonelab input, set Controller type to Tonelab, and give input and output the same port."
+        silent: true
+
   build:cli:
     summary: Builds the command line and standalone MCP server for this machine.
     cmds:

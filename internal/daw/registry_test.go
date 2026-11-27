@@ -20,7 +20,7 @@ func TestNewRejectsUnknownBackend(t *testing.T) {
 }
 
 // A settings UI reads this to offer choices, so it must not drift from what
-// New actually accepts.
+// New accepts.
 func TestBackendsListsWhatCanBeSelected(t *testing.T) {
 	names := daw.Backends()
 
