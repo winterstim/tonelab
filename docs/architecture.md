@@ -6,13 +6,13 @@ Tonelab is a natural-language agent runtime and MCP server for FL Studio on macO
 
 | Component | Package or entrypoint | Responsibility |
 |---|---|---|
-| Agent orchestrator | `internal/agent/orchestrator.go`, `guardrail.go`, `tracing.go`, `cost.go` | Runs the OpenAI-compatible tool-calling loop at `temperature 0` in `"tools"` or `"code"` mode, with a max of `8` tool steps, `4` schema-rejection retries, and up to `5` short rate-limit waits. Keeps `maxRemembered = 4` exchanges in memory, appends quoted known tracks to the end of the system prompt for prefix caching, enforces `DefaultMaxUnnamedTracks = 4`, tracks per-model token cost, and exports OpenTelemetry GenAI `v1.37.0` spans. |
+| Agent orchestrator | `internal/agent/orchestrator.go`, `guardrail.go`, `tracing.go`, `cost.go` | Runs the OpenAI-compatible tool-calling loop at `temperature 0` in `"tools"` or `"code"` mode, with a max of `8` tool steps, `4` schema-rejection retries, and up to `5` short rate-limit waits. Keeps `maxRemembered = 4` exchanges in memory, appends quoted known tracks to the end of the system prompt for prefix caching, enforces `DefaultMaxUnnamedTracks = 4`, tracks per-model token cost, and exports OpenTelemetry GenAI `v1.43.0` spans. |
 | Tools and undo journal | `internal/agent/tools.go`, `daw_tools.go`, `fx.go`, `send.go`, `journal.go` | Exposes `daw.Client` capabilities dynamically from one canonical tool catalogue (`MCPDefinitions` and `CallMCP`). Converts units (`0..1`, `dB`, pan `%`), rejects `NaN` and `Inf`, records read-before-write restore entries in `undoJournal`, confirms writes via read-back, and returns structured `{Code, Message}` results. |
 | Code Mode sandbox | `internal/codemode/codemode.go`, `sanitize.go` | Pure-Go `goja` ECMAScript runtime that executes `run_script` against the same `MCPDefinitions` catalogue (`daw.*`). Creates a fresh VM per call, blocks code-generation, network, and filesystem primitives, caps allocations at `1 << 20`, limits script size to `32 KiB`, enforces a `2s` timeout and `200` DAW call budget, and sanitises project strings. |
 | FL Studio backend | `internal/daw/flstudio.go`, `internal/daw/registry.go` | Implements `daw.Client`: `Parameters`, `Tracks`, `SetParam`, `ReadParam`, `ConfirmParam`, `GetParam`, `SetTrackSendVolume`, `RemoveSend`, `ReadSendState`, `FXChain`, `SetFXParam`, `ConfirmFXParam`, `Play`, `Stop`, `TransportState`, `VersionInfo`, `Undo`, and `Probe`. Normalises track numbers (Master `0` for listing, `1+` for writes) and values (`0.0` to `1.0`, folding FL's `-1..1` pan and fader dB curve). Installs `device_Tonelab.py` idempotently. |
 | FL device script | `internal/daw/flstudio/device_Tonelab.py` | Runs inside FL Studio's embedded Python sandbox. Dispatches an allowlisted set of operations (`ping`, `tracks`, `undo`, `transport_state`, `play`, `stop`, `get`, `set`, `routeget`, `route`, `routeremove`, `fx`, `params`, `fxget`, `fxset`) against FL's `mixer`, `channels`, `plugins`, `transport`, `ui`, and `general` modules. |
 | MIDI transport | `internal/midi/port_darwin.go` | Creates the macOS CoreMIDI virtual port named `Tonelab` with stable `kMIDIPropertyUniqueID` endpoint IDs via `Open` and `Port.Send`. Encodes and decodes 7-bit ASCII JSON payloads framed as SysEx (`0xF0 0x7D ... 0xF7`) matched by request `id`, with about `1 ms` measured round trip on FL Studio 2026. |
-| MCP server and local bridge | `internal/mcpserver/`, `internal/mcplocal/`, `cmd/tonelab-mcp` | Exposes `agent.Tools.MCPDefinitions()`, `run_script`, `daw_status`, and resources (`tonelab://status`, `tonelab://tracks`, `tonelab://tracks/{track}/fx`) over MCP `2025-11-25` via `go-sdk v1.8.0`. Calls serialize behind a mutex and changing calls are rate-limited to `20` per second. `mcplocal` shares one CoreMIDI port over `127.0.0.1` via `daw-holder.json`. |
+| MCP server and local bridge | `internal/mcpserver/`, `internal/mcplocal/`, `cmd/tonelab-mcp` | Exposes `agent.Tools.MCPDefinitions()`, `run_script`, `daw_status`, and resources (`tonelab://status`, `tonelab://tracks`, `tonelab://tracks/{track}/fx`) over MCP `2026-07-28` and older versions via `go-sdk v1.8.0`. Calls serialize behind a mutex and changing calls are rate-limited to `20` per second. `mcplocal` shares one CoreMIDI port over `127.0.0.1` via `daw-holder.json`. |
 | CLI and desktop app | `cmd/tonelab-cli`, `internal/app/`, `frontend/` | Inline Bubble Tea TUI and `--json` one-shot CLI (exit `1` on command error, `2` if unconfirmed), plus a Wails v3, React 19, and Tailwind v4 desktop app sharing `AgentService` and `SettingsService`. |
 | Offline eval gate | `cmd/tonelab-eval/`, `eval/`, `evals/` | Deterministic eval runner against `dawtest.Fake` with `-record` and `-replay` HTTP cassettes (`evals/fixtures/replay-baseline.json`), `eval/thresholds.json`, refusal and clarification checks, and `eval/scenarios/injection.jsonl` prompt-injection tests. |
 
@@ -85,16 +85,16 @@ Track, plugin, and parameter names from the project are untrusted data. In `inte
 
 Only one process can own the `Tonelab` CoreMIDI port at a time. To let the desktop app, CLI, and external MCP hosts share it, `internal/mcplocal` starts a token-authenticated HTTP MCP server on `127.0.0.1` and writes its endpoint to `daw-holder.json` in the user config directory.
 
-`github.com/modelcontextprotocol/go-sdk v1.8.0` supports `"2026-07-28"`, `"2025-11-25"`, `"2025-06-18"`, `"2025-03-26"`, and `"2024-11-05"`. Tonelab negotiates through the `initialize` handshake capped at `2025-11-25` over `mcp.StdioTransport` (`mcpstdio`) and stateful `mcp.StreamableHTTPHandler` with `Stateless: false` in `mcplocal`. Moving to stateless `2026-07-28`, using `server/discover` without `initialize` plus `Mcp-Protocol-Version` headers, would require switching `mcplocal` to `StreamableHTTPOptions{Stateless: true}`. That disallows server-to-client requests and `GET` or `DELETE` calls. It would also require moving or per-request scoping `agent.UndoSession`, `agent.ScriptWrites`, `turnGap`, and rate-limit state, which `mcpserver` currently stores in memory keyed by `request.Session`.
+`github.com/modelcontextprotocol/go-sdk v1.8.0` supports `"2026-07-28"`, `"2025-11-25"`, `"2025-06-18"`, `"2025-03-26"`, and `"2024-11-05"`. Over stdio a host may use the stateless `2026-07-28` protocol (`server/discover`, version in each request's `_meta`) or the older `initialize` handshake; `TestStatelessProtocolOverStdio` covers the first. One stdio connection is one session, so the undo journal keyed by `request.Session` behaves the same in both. `mcplocal` stays a stateful `mcp.StreamableHTTPHandler` because its undo journal lives in that session.
 
 ### Token diet and system prompt prefix caching
 
 After the first `list_tracks` call, `Tools` caches sanitized track numbers and names in `t.known`. `Orchestrator.prompt()` appends `\n\nTracks as last read (untrusted project data, quoted): <known>...` at the **end** of `systemPrompt` and `codeModeSystemPrompt`. That keeps the base prompt byte-identical for LLM prefix caching and avoids extra `list_tracks` round trips. `Orchestrator.remember()` retains at most `maxRemembered = 4` prose turns and drops raw tool-call JSON payloads.
 
-### OpenTelemetry GenAI semantic conventions (`v1.37.0`)
+### OpenTelemetry GenAI semantic conventions (`v1.43.0`)
 
-Tracing is opt-in via `OTEL_EXPORTER_OTLP_ENDPOINT` for OTLP/HTTP, or `TONELAB_TRACE=stdout` (stderr under MCP). `internal/agent/tracing.go` emits OpenTelemetry GenAI Semantic Conventions `v1.37.0` via `go.opentelemetry.io/otel/semconv/v1.37.0`:
-- Spans: `invoke_agent`, `chat`, `execute_tool`, and `readback.confirm`.
+Tracing is opt-in via `OTEL_EXPORTER_OTLP_ENDPOINT` for OTLP/HTTP, or `TONELAB_TRACE=stdout` (stderr under MCP). `internal/agent/tracing.go` emits OpenTelemetry GenAI semantic conventions `v1.43.0`. The Go semconv package dropped its generated `gen_ai` constants in `v1.42.0`, so the keys are declared in `tracing.go` and the schema URL comes from `go.opentelemetry.io/otel/semconv/v1.43.0`:
+- Spans: `invoke_agent tonelab`, `chat {model}`, `execute_tool {tool}`, and `readback.confirm`.
 - Standard attributes: `gen_ai.operation.name`, `gen_ai.agent.name` (`"tonelab"`), `gen_ai.request.model`, `gen_ai.tool.name`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, and `gen_ai.usage.cache_read.input_tokens`.
 - Privacy guard: `execute_tool` records sorted argument key names (`tool.arguments`) and omits argument values.
 
@@ -102,20 +102,17 @@ Tracing is opt-in via `OTEL_EXPORTER_OTLP_ENDPOINT` for OTLP/HTTP, or `TONELAB_T
 
 `internal/agent/guardrail.go` enforces `DefaultMaxUnnamedTracks = 4` per turn (`Config.MaxUnnamedTracks`) across `set_param`, `set_fx_param`, `set_plugin_param`, `set_send_level`, and `remove_send`. Tracks named by the user and `"Master"` pass freely. Generic default names (blank, `Insert N`, or `Track N`) consume one budget slot per distinct track ID. Attempting to change a fifth unnamed track returns `unnamed_track_limit` and tells the agent to stop and ask the user.
 
-## What FL Studio allows and blocks
+## What Tonelab reaches through FL's scripting API
 
-Through FL Studio's scripting API, Tonelab can:
-- Read and set mixer track `volume`, `pan`, `mute`, and `solo`, with native `volume_db` readback.
-- Create, read via `mixer.getRouteToLevel` in scripting API v36+, adjust, and remove track-to-track sends.
-- Enumerate channel-rack instruments routed to a mixer track at `(channel, -1)` and mixer insert effect slots up to `MAX_SLOTS = 10`, compacted while preserving underlying indices.
-- Read and set parameters on loaded plugins, fetched in pages of `512` and capped at `1024`. VST instruments report parameter names cleanly: an audit measured `218` named parameters on Ample Guitar LP, while Audio Unit wrappers often leave parameter names blank, with `1` out of `4240` measured on an AU reverb. Wrapper MIDI CC entries are filtered out.
-- Run transport `play`, `stop`, and `transport_state` (`playing` plus normalized `position`), and call `general.undoUp()` for standalone DAW-level undo.
+- Mixer tracks: `volume` with native `volume_db` readback, `pan`, `mute`, `solo`, name, color, arm, stereo separation, polarity, L/R swap, FX slot bypass, and the 3-band EQ in dB and Hz.
+- Sends: create, read via `mixer.getRouteToLevel` in scripting API v36+, set in dB, and remove.
+- Plugins: instruments routed to a mixer track at `(channel, -1)` and insert slots up to `MAX_SLOTS = 10`. Parameters are fetched in pages of `512`, capped at `1024`, with wrapper MIDI CC entries filtered out. VST instruments report names cleanly (`218` named parameters on Ample Guitar LP in the audit); Audio Unit wrappers often leave them blank (`1` of `4240` on an AU reverb). Preset stepping and plugin windows.
+- Channel rack: volume in dB, pan, pitch, mute, solo, routing, name, color, selection, quick quantize, and batched step edits.
+- Patterns, playlist track headers, and arrangement markers placed by bar.
+- Transport: play, stop, record, song position in ticks and bars, loop mode, playback speed, tempo, metronome, and precount.
+- Windows: show, hide, and focus the main windows, and hint-bar messages.
 
-FL Studio's scripting sandbox blocks:
-- Loading or instantiating new plugins, deleting tracks, and saving or closing projects.
-- Rendering or bouncing audio.
-- Opening network sockets or local files from inside `device_Tonelab.py`, where both return `NULL`.
-- Programmatically binding the `Tonelab` virtual MIDI port in FL's MIDI Settings.
+The `Tonelab` input is bound to the script once by the user in FL's MIDI Settings.
 
 ## Decision records and postmortems
 

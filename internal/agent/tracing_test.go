@@ -2,6 +2,7 @@ package agent_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/winterstim/tonelab/internal/agent"
@@ -32,11 +33,12 @@ func TestTurnSpans(t *testing.T) {
 	counts := map[string]int{}
 	var turnID, toolID string
 	for _, span := range spans {
-		counts[span.Name]++
-		if span.Name == "invoke_agent" {
+		op := strings.Fields(span.Name)[0]
+		counts[op]++
+		if op == "invoke_agent" {
 			turnID = span.SpanContext.SpanID().String()
 		}
-		if span.Name == "execute_tool" {
+		if op == "execute_tool" {
 			toolID = span.SpanContext.SpanID().String()
 			if span.Parent.SpanID().String() == "0000000000000000" {
 				t.Error("tool has no parent")
@@ -48,14 +50,15 @@ func TestTurnSpans(t *testing.T) {
 	}
 	var sawTurn, sawUsage, sawTool bool
 	for _, span := range spans {
+		op := strings.Fields(span.Name)[0]
 		attrs := map[string]any{}
 		for _, a := range span.Attributes {
 			attrs[string(a.Key)] = a.Value.AsInterface()
 		}
-		if span.Name == "invoke_agent" && attrs["gen_ai.operation.name"] == "invoke_agent" && attrs["gen_ai.agent.name"] == "tonelab" && attrs["gen_ai.request.model"] == "test-model" {
+		if op == "invoke_agent" && attrs["gen_ai.operation.name"] == "invoke_agent" && attrs["gen_ai.agent.name"] == "tonelab" && attrs["gen_ai.request.model"] == "test-model" {
 			sawTurn = true
 		}
-		if span.Name == "chat" {
+		if op == "chat" {
 			if span.Parent.SpanID().String() != turnID {
 				t.Error("chat is not a child of invoke_agent")
 			}
@@ -73,7 +76,7 @@ func TestTurnSpans(t *testing.T) {
 				sawUsage = true
 			}
 		}
-		if span.Name == "execute_tool" {
+		if op == "execute_tool" {
 			if _, exists := attrs["tool.name"]; exists {
 				t.Error("unexpected legacy attribute tool.name on execute_tool span")
 			}
@@ -84,7 +87,7 @@ func TestTurnSpans(t *testing.T) {
 				sawTool = true
 			}
 		}
-		if span.Name == "execute_tool" && span.Parent.SpanID().String() != turnID {
+		if strings.HasPrefix(span.Name, "execute_tool ") && span.Parent.SpanID().String() != turnID {
 			t.Error("tool is not a child of the turn")
 		}
 		if span.Name == "readback.confirm" && span.Parent.SpanID().String() != toolID {
@@ -118,11 +121,12 @@ func TestApplySpans(t *testing.T) {
 	counts := map[string]int{}
 	var turnID, toolID string
 	for _, span := range spans {
-		counts[span.Name]++
-		if span.Name == "invoke_agent" {
+		op := strings.Fields(span.Name)[0]
+		counts[op]++
+		if op == "invoke_agent" {
 			turnID = span.SpanContext.SpanID().String()
 		}
-		if span.Name == "execute_tool" {
+		if op == "execute_tool" {
 			toolID = span.SpanContext.SpanID().String()
 		}
 	}
@@ -130,11 +134,12 @@ func TestApplySpans(t *testing.T) {
 		t.Fatalf("apply span counts: %v", counts)
 	}
 	for _, span := range spans {
+		op := strings.Fields(span.Name)[0]
 		attrs := map[string]any{}
 		for _, a := range span.Attributes {
 			attrs[string(a.Key)] = a.Value.AsInterface()
 		}
-		switch span.Name {
+		switch op {
 		case "invoke_agent":
 			if attrs["gen_ai.operation.name"] != "invoke_agent" || attrs["gen_ai.request.model"] != "apply-model" {
 				t.Fatalf("unexpected invoke_agent attrs: %v", attrs)

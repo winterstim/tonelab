@@ -8,13 +8,16 @@ import (
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
-	semconv "go.opentelemetry.io/otel/semconv/v1.37.0"
+	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 	"go.opentelemetry.io/otel/trace"
 )
 
-// OpenTelemetry GenAI Semantic Conventions (Development status) as of spec v1.37.0:
-// https://opentelemetry.io/docs/specs/semconv/gen-ai/
-// https://github.com/open-telemetry/semantic-conventions/tree/v1.37.0/docs/gen-ai
+// Spans follow the OpenTelemetry GenAI semantic conventions (Development
+// status) as of spec v1.43.0:
+// https://github.com/open-telemetry/semantic-conventions/tree/v1.43.0/docs/gen-ai
+// The Go semconv package dropped its generated gen_ai constants in v1.42.0,
+// so the attribute keys are spelled out here and the schema URL comes from
+// semconv v1.43.0.
 const (
 	agentTracerName = "tonelab/agent"
 
@@ -23,9 +26,12 @@ const (
 	spanExecuteTool     = "execute_tool"
 	spanReadbackConfirm = "readback.confirm"
 
-	// genAIUsageCacheReadInputTokensKey follows the OpenTelemetry GenAI semantic
-	// conventions for cached prompt tokens read (Development status, not yet in
-	// otel/semconv/v1.37.0 generated constants).
+	genAIOperationNameKey             = attribute.Key("gen_ai.operation.name")
+	genAIAgentNameKey                 = attribute.Key("gen_ai.agent.name")
+	genAIRequestModelKey              = attribute.Key("gen_ai.request.model")
+	genAIToolNameKey                  = attribute.Key("gen_ai.tool.name")
+	genAIUsageInputTokensKey          = attribute.Key("gen_ai.usage.input_tokens")
+	genAIUsageOutputTokensKey         = attribute.Key("gen_ai.usage.output_tokens")
 	genAIUsageCacheReadInputTokensKey = attribute.Key("gen_ai.usage.cache_read.input_tokens")
 )
 
@@ -35,34 +41,34 @@ func agentTracer() trace.Tracer {
 
 func startInvokeAgentSpan(ctx context.Context, model string) (context.Context, trace.Span) {
 	attrs := []attribute.KeyValue{
-		semconv.GenAIOperationNameInvokeAgent,
-		semconv.GenAIAgentName("tonelab"),
+		genAIOperationNameKey.String(spanInvokeAgent),
+		genAIAgentNameKey.String("tonelab"),
 	}
 	if model != "" {
-		attrs = append(attrs, semconv.GenAIRequestModel(model))
+		attrs = append(attrs, genAIRequestModelKey.String(model))
 	}
-	return agentTracer().Start(ctx, spanInvokeAgent, trace.WithAttributes(attrs...))
+	return agentTracer().Start(ctx, spanInvokeAgent+" tonelab", trace.WithAttributes(attrs...))
 }
 
 func startChatSpan(ctx context.Context, model string) (context.Context, trace.Span) {
-	return agentTracer().Start(ctx, spanChat, trace.WithAttributes(
-		semconv.GenAIOperationNameChat,
-		semconv.GenAIRequestModel(model),
+	return agentTracer().Start(ctx, strings.TrimSpace(spanChat+" "+model), trace.WithAttributes(
+		genAIOperationNameKey.String(spanChat),
+		genAIRequestModelKey.String(model),
 	))
 }
 
 func setChatUsageAttributes(span trace.Span, inputTokens, outputTokens, cacheReadTokens int) {
 	span.SetAttributes(
-		semconv.GenAIUsageInputTokens(inputTokens),
-		semconv.GenAIUsageOutputTokens(outputTokens),
+		genAIUsageInputTokensKey.Int(inputTokens),
+		genAIUsageOutputTokensKey.Int(outputTokens),
 		genAIUsageCacheReadInputTokensKey.Int(cacheReadTokens),
 	)
 }
 
 func startExecuteToolSpan(ctx context.Context, name string, args json.RawMessage) (context.Context, trace.Span) {
-	ctx, span := agentTracer().Start(ctx, spanExecuteTool, trace.WithAttributes(
-		semconv.GenAIOperationNameExecuteTool,
-		semconv.GenAIToolName(name),
+	ctx, span := agentTracer().Start(ctx, spanExecuteTool+" "+name, trace.WithAttributes(
+		genAIOperationNameKey.String(spanExecuteTool),
+		genAIToolNameKey.String(name),
 	))
 	// Report field names only, avoiding potentially sensitive argument values.
 	var fields map[string]json.RawMessage

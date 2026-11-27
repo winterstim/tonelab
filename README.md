@@ -22,7 +22,7 @@ Every change is read back from FL, and the agent reports only what FL confirms. 
 
 ## Install
 
-You need Go 1.26+, [Task](https://taskfile.dev) and FL Studio 2026 on a Mac.
+You need Go 1.27+, [Task](https://taskfile.dev) and FL Studio 2026 on a Mac.
 
 ```bash
 task setup
@@ -115,7 +115,7 @@ Settings live in `~/Library/Application Support/tonelab/config.json`:
 
 API keys are never kept in this file. Enter them in the app's settings and Tonelab stores them in the macOS Keychain, or set `TONELAB_API_KEY` in the environment. A key left in the file by an older version moves to the Keychain on the next start. macOS asks once whether Tonelab may read its key. Builds are signed with a fixed identifier, so a rebuild from source keeps that permission. The MCP server never reads the key.
 
-Set `agent.mode` to `"code"` for Code Mode. Tracing is off by default. With `OTEL_EXPORTER_OTLP_ENDPOINT` or `TONELAB_TRACE=stdout` set, you get OpenTelemetry spans for every agent turn, model call, tool call and read-back, following the GenAI semantic conventions v1.37.0. Spans carry argument names only, never their values.
+Set `agent.mode` to `"code"` for Code Mode. Tracing is off by default. With `OTEL_EXPORTER_OTLP_ENDPOINT` or `TONELAB_TRACE=stdout` set, you get OpenTelemetry spans for every agent turn, model call, tool call and read-back, following the OpenTelemetry GenAI semantic conventions v1.43.0. Spans carry argument names only, never their values.
 
 ## Development
 
@@ -130,7 +130,7 @@ internal/daw        DAW client interface, FL backend, fakes and contract tests
 internal/agent      agent loop, tool catalogue, undo journal, guardrails, tracing
 internal/codemode   goja sandbox and sanitising of names from FL
 internal/midi       CoreMIDI virtual port
-internal/mcpserver  MCP server (protocol 2025-11-25)
+internal/mcpserver  MCP server (protocol 2026-07-28, older versions too)
 cmd/tonelab-cli     terminal app
 cmd/tonelab-mcp     MCP server
 cmd/tonelab-eval    eval runner with record and replay

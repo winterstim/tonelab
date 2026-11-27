@@ -4,29 +4,20 @@
 // Tonelab's chat and a host can never be offered different ones. No model
 // and no key of ours is involved: the host brings the model.
 //
-// # Protocol Version & Stateless MCP Notes
+// # Protocol versions
 //
-// github.com/modelcontextprotocol/go-sdk v1.8.0 implements protocol versions
-// "2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", and "2024-11-05"
-// ([mcp.SupportedProtocolVersions]). Tonelab currently negotiates via the
-// legacy initialize handshake, which go-sdk caps at "2025-11-25":
-//   - mcpstdio serves hosts over [mcp.StdioTransport], where initialize-based
-//     clients negotiate up to "2025-11-25".
-//   - mcplocal exposes a stateful [mcp.StreamableHTTPHandler] (Stateless: false),
-//     which rejects >= "2026-07-28" requests (omitting "2026-07-28" from
-//     server/discover) and falls back to "2025-11-25" over initialize.
+// github.com/modelcontextprotocol/go-sdk v1.8.0 implements "2026-07-28",
+// "2025-11-25", "2025-06-18", "2025-03-26" and "2024-11-05".
 //
-// Migrating Tonelab to full stateless "2026-07-28" MCP (SEP-2575
-// server/discover without an initialize handshake, plus per-request
-// Mcp-Protocol-Version headers and _meta.protocolVersion) would require:
-//  1. Serving over [mcp.NewStreamableHTTPHandler] with
-//     StreamableHTTPOptions{Stateless: true} (which rejects GET/DELETE with
-//     405 and disallows server-to-client requests).
-//  2. Externalizing or per-request scoping [agent.UndoSession] and
-//     [agent.ScriptWrites] (along with turnGap/rate-limit state): s.journals
-//     currently keys *agent.UndoSession by request.Session, which in
-//     Stateless mode is a temporary per-request session closed after each
-//     HTTP call.
+// Hosts reach Tonelab over stdio ([mcp.StdioTransport]). There a client may
+// use the stateless 2026-07-28 protocol, with server/discover and the version
+// in each request's _meta, or the initialize handshake of the older versions.
+// One stdio connection is one session, so the undo journal keyed by session
+// works the same either way (see TestStatelessProtocolOverStdio).
+//
+// mcplocal, the HTTP link between Tonelab's own processes on one machine,
+// stays a stateful [mcp.StreamableHTTPHandler]: its undo journal lives in
+// that session, and Stateless: true would close the session after each call.
 package mcpserver
 
 import (

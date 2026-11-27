@@ -2,7 +2,7 @@
 
 ## Setup
 
-Requires macOS, FL Studio, Go 1.26+, Node 22+, and the [Wails v3 CLI](https://v3.wails.io/getting-started/installation/). `wails3 dev` runs the desktop app with hot reload; the config file is created on first launch at `~/Library/Application Support/tonelab/config.json`.
+Requires macOS, FL Studio, Go 1.27+, Node 22+, and the [Wails v3 CLI](https://v3.wails.io/getting-started/installation/). `wails3 dev` runs the desktop app with hot reload; the config file is created on first launch at `~/Library/Application Support/tonelab/config.json`.
 
 ## Tests
 
