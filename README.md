@@ -1,13 +1,12 @@
 # Tonelab
 
-**An agentic AI tool for FL Studio.**
+**An AI agent that drives desktop software with no API. Here, FL Studio.**
 
-You say what you need, and the agent does it in FL Studio. It reads every value back from FL to check it landed, and undo puts it back.
+You say what you need, and the agent does it in FL Studio. It reads every value back from FL to check it landed, and undo puts it back. Underneath is a Go bridge into FL's embedded Python over virtual MIDI, a sandboxed Code Mode, and 227 eval scenarios with a regression gate in CI.
 
 You can use it from Claude Desktop, Claude Code, Codex or Cursor through MCP, from the terminal, or from its own desktop app. The model is yours to pick. Any OpenAI-compatible endpoint works, a local one too.
 
 ![Tonelab in the terminal: one request lowers the vocals and pans the guitar, and FL confirms both](.github/demo.gif)
-
 
 ## What it can do
 
@@ -79,18 +78,20 @@ More in the [architecture notes](docs/architecture.md), the five [decision recor
 
 Tonelab has 227 eval scenarios: 167 for development and 60 held out. They cover single edits, decibels, pan, sends, solo, plugin parameters, preset/window controls, channel rack and step sequencer edits, patterns, playlist tracks, markers, transport controls, multi-step requests, undo, vague requests that need a question back, requests to refuse, and prompt injection hidden in track names. A scenario passes only when the project ends up in the right state, and every rate comes with a 95% Wilson interval.
 
-Results from 26 Nov 2026 on muse-spark-1.1, a small model, three runs of each of the 195 scenarios that existed then. The 32 added after that run cover the channel rack, patterns, playlist, markers and transport, and pass their self-check against the fake.
+Results from 27 Nov 2026, one run of every scenario on muse-spark-1.1, a small model. Each mode skips the few scenarios written for the other:
 
 | | Tool calls | Code Mode |
 |---|---:|---:|
-| Development (143) | 98.4% [96.6, 99.2] | 97.9% [96.0, 98.9] |
-| Held out (52) | 96.8% [92.7, 98.6] | 98.0% [94.4, 99.3] |
+| Development (166 / 165) | 93.4% [88.5, 96.3] | 92.7% [87.7, 95.8] |
+| Held out (60 / 59) | 95.0% [86.3, 98.3] | 96.6% [88.5, 99.1] |
 
-Codex as the host, driving Tonelab through the MCP server, passed 94.2% of 138 scenarios. FL confirmed 98.7% of its writes, and it refused every request it should have.
+Every channel rack, pattern, playlist, marker, transport and window scenario passed. The misses are vague requests where the model picked a change itself instead of asking, and requests it should have refused.
 
-Code Mode needs about 30% fewer model calls than tool calls (1,026 against 1,456 on the development set) for the same success rate.
+On 26 Nov, Codex as the host, driving Tonelab through the MCP server, passed 94.2% of 138 scenarios. FL confirmed 98.7% of its writes, and it refused every request it should have.
 
-Full reports, per-category tables and every transcript are in [evals/results](evals/results/). How scoring works and what each category tests is in [eval/README.md](eval/README.md).
+Code Mode needs about 28% fewer model calls than tool calls (402 against 557 on the development set) at a similar success rate.
+
+Full reports, per-category tables and every transcript are in [eval/results](eval/results/). How scoring works and what each category tests is in [eval/README.md](eval/README.md).
 
 To run the suite without an API key or FL Studio:
 

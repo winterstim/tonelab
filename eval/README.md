@@ -96,7 +96,7 @@ Pass `-runs k` (with `k > 1`) to run each scenario `k` times and add three colum
 
 ## Offline replay and paired comparisons
 
-`make eval-replay` runs `tonelab-eval` offline against the recorded cassette in `evals/fixtures/replay-baseline.json` and checks the threshold in `eval/thresholds.json`:
+`make eval-replay` runs `tonelab-eval` offline against the recorded cassette in `eval/replay-baseline.json` and checks the threshold in `eval/thresholds.json`:
 
 ```sh
 make eval-replay
@@ -112,7 +112,7 @@ Add `-out diff.json` to save the structured comparison JSON. `compare` pairs run
 
 ## Latest results and what the misses are
 
-The 26 Nov 2026 runs are in `evals/results/`. With muse-spark-1.1 the agent passed 97 to 98% in both modes and on both splits. Almost all of the remaining misses are taste requests such as "make the drums punchier" or "give the vocal more space". The scenario expects a question back, and the model sometimes picks a change itself. Better prompts could push this up, but I left the prompt as it is so the held-out numbers stay honest.
+The runs are in `eval/results/`. On 26 Nov 2026, with three runs per scenario on the 195 scenarios of that day, muse-spark-1.1 passed 97 to 98% in both modes and on both splits. On 27 Nov, with one run on all 227, it passed 93 to 97%; every scenario added on 26 Nov passed. Almost all of the remaining misses are taste requests such as "make the drums punchier" or "give the vocal more space". The scenario expects a question back, and the model sometimes picks a change itself. Better prompts could push this up, but I left the prompt as it is so the held-out numbers stay honest.
 
 Codex as the MCP host passed 94.2% of 138 scenarios. A non-interactive `codex exec` run has no person to answer it, so on vague requests it tends to act, and the off-topic refusal scenarios are skipped for it. Its two misses on unconfirmed writes were grader bugs: the answer said "couldn't verify", and the check now accepts any form of "verify".
 

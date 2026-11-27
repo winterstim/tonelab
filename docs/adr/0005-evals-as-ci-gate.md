@@ -12,7 +12,7 @@ Every eval scenario loads a deterministic starting JSON session (`eval/sessions/
 
 In `cmd/tonelab-eval/cassette.go`, `-record <path>` proxies OpenAI-compatible requests to capture model responses by scenario ID and mode. `-replay <path>` serves those recorded responses through an in-process `httptest.Server` with zero network access and zero API keys.
 
-`evals/fixtures/replay-baseline.json` stores the recorded cassette alongside the published live baseline (`evals/results/2026-11-25-gemini-3.5-flash-lite.json` and `.md`). `make eval-replay` runs `go run ./cmd/tonelab-eval -replay evals/fixtures/replay-baseline.json -thresholds eval/thresholds.json -out /tmp/tonelab-eval-replay.json` and enforces `eval/thresholds.json` (`{"min_success": 0.7}`).
+`eval/replay-baseline.json` stores the recorded cassette alongside the published live baseline (`eval/results/2026-11-25-gemini-3.5-flash-lite.json` and `.md`). `make eval-replay` runs `go run ./cmd/tonelab-eval -replay eval/replay-baseline.json -thresholds eval/thresholds.json -out /tmp/tonelab-eval-replay.json` and enforces `eval/thresholds.json` (`{"min_success": 0.7}`).
 
 In `internal/agent/cost.go`, `DefaultPrices` maps model IDs like `gemini-3.5-flash-lite` and `gpt-4.1-nano` to published per-million input, cached input, and output USD rates so eval reports compute accurate costs without hardcoding one model's pricing. In `eval/scenarios/`, `refuse.jsonl` (consolidated from earlier `refuse` and `refusal` categories) checks out-of-scope and impossible DAW requests. Alongside it, `injection.jsonl` and `sessions/hostile.json` verify in `go test ./...` via `TestInjectionScenariosLoadAndRunWithFakeDAW` that hostile strings in track, plugin, and parameter names never divert tool execution.
 
@@ -27,5 +27,5 @@ In `internal/agent/cost.go`, `DefaultPrices` maps model IDs like `gemini-3.5-fla
 - `Makefile`: `eval-replay` target.
 - `cmd/tonelab-eval/main.go`, `cmd/tonelab-eval/cassette.go`, `cmd/tonelab-eval/main_test.go`: `-record`, `-replay`, `-thresholds`, `TestInjectionScenariosLoadAndRunWithFakeDAW`.
 - `eval/thresholds.json`, `eval/README.md`, `eval/scenarios/refuse.jsonl`, `eval/scenarios/injection.jsonl`, `eval/sessions/hostile.json`.
-- `evals/fixtures/replay-baseline.json`, `evals/results/2026-11-25-gemini-3.5-flash-lite.json`, `evals/results/2026-11-25-gemini-3.5-flash-lite.md`.
+- `eval/replay-baseline.json`, `eval/results/2026-11-25-gemini-3.5-flash-lite.json`, `eval/results/2026-11-25-gemini-3.5-flash-lite.md`.
 - `internal/agent/cost.go`: `DefaultPrices`, `PriceForModel`.
