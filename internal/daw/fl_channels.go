@@ -72,6 +72,16 @@ func (f *FLStudio) SetChannelVolume(channel int, value float64) error {
 	return f.setChannelField(channel, "volume", value, nil)
 }
 
+// SetChannelVolumeDB sets channel volume in dB. Channel faders use a
+// different curve from mixer faders, so the FL script searches FL's own
+// dB reading rather than Tonelab converting with the mixer formula.
+func (f *FLStudio) SetChannelVolumeDB(channel int, db float64) error {
+	if _, err := VolumeFromDB(db); err != nil {
+		return err
+	}
+	return f.setChannelField(channel, "volume_db", db, nil)
+}
+
 // SetChannelPan sets normalized pan (0.0 to 1.0, center 0.5) on one channel.
 func (f *FLStudio) SetChannelPan(channel int, value float64) error {
 	if err := validateNormalized(value); err != nil {

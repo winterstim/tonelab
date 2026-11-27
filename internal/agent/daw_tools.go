@@ -142,7 +142,7 @@ func mixerDefinitions(trackProp map[string]any) []Tool {
 			Name:        "set_param",
 			Effect:      Changes,
 			Description: "Set volume using value (0 to 1) or db (-100 to +5.6). For decibels pass db directly. FL uses a nonlinear fader, so do not convert decibels yourself. Set pan using value (0 to 1, center 0.5) or percent (-100 to +100, center 0). Mute and solo use booleans.",
-			ReturnType:  "{ track: number; param: string; requested: number | boolean; confirmed?: number | boolean; read_back?: { value: number; db: number; db_estimated?: boolean }; note?: string }",
+			ReturnType:  "{ track: number; param: string; requested: number | boolean; confirmed: boolean; confirmed_value?: number | boolean; read_back?: { value: number; db: number; db_estimated?: boolean }; note?: string }",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -222,7 +222,7 @@ func pluginDefinitions(trackProp map[string]any) []Tool {
 			Name:        "set_plugin_param",
 			Description: "Set a plugin parameter by exact name to a normalized value from 0 to 1. \"Set Size to half\" or \"Decay to 70%\" names the target value (0.5, 0.7), not a fraction of the current one.",
 			Effect:      Changes,
-			ReturnType:  "{ track: number; fx_id: number; fx_name: string; param_id: number; name: string; requested: number; confirmed?: number; note?: string }",
+			ReturnType:  "{ track: number; fx_id: number; fx_name: string; param_id: number; name: string; requested: number; confirmed: boolean; confirmed_value?: number; note?: string }",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{

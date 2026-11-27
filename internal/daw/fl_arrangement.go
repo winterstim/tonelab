@@ -3,6 +3,7 @@ package daw
 import (
 	"fmt"
 	"math"
+	"strings"
 	"time"
 )
 
@@ -38,6 +39,18 @@ func (f *FLStudio) AddMarker(name string, ticks *int) error {
 		req["ticks"] = *ticks
 	}
 	_, err := f.ask(flReplyTimeout, req)
+	if err != nil && strings.Contains(err.Error(), "marker exists") {
+		return fmt.Errorf("%w: %w", ErrMarkerExists, err)
+	}
+	return err
+}
+
+// RemoveMarkerAt deletes the marker at an absolute tick.
+func (f *FLStudio) RemoveMarkerAt(ticks int) error {
+	if ticks < 0 {
+		return fmt.Errorf("%w: ticks must be >= 0", ErrValueOutOfRange)
+	}
+	_, err := f.ask(flReplyTimeout, map[string]any{"op": "marker_remove", "ticks": ticks})
 	return err
 }
 
@@ -47,6 +60,15 @@ func (f *FLStudio) JumpToMarker(delta int, selectMarker bool) error {
 		return ErrInvalidMarkerDelta
 	}
 	_, err := f.ask(flReplyTimeout, map[string]any{"op": "marker_jump", "delta": delta, "select": selectMarker})
+	return err
+}
+
+// SetSongPositionTicks moves playback to an absolute tick.
+func (f *FLStudio) SetSongPositionTicks(ticks int) error {
+	if ticks < 0 {
+		return fmt.Errorf("%w: ticks must be >= 0", ErrValueOutOfRange)
+	}
+	_, err := f.ask(flReplyTimeout, map[string]any{"op": "trset_pos", "ticks": ticks})
 	return err
 }
 

@@ -95,6 +95,10 @@ type TransportState struct {
 	TempoBPM  float64 `json:"tempo_bpm,omitempty"`
 	Metronome bool    `json:"metronome"`
 	Precount  bool    `json:"precount"`
+	// PositionTicks is the absolute song position; PPQ is ticks per quarter note.
+	PositionTicks int     `json:"position_ticks"`
+	PPQ           int     `json:"ppq,omitempty"`
+	Bar           float64 `json:"bar,omitempty"`
 }
 
 // MarshalJSON adds the level in decibels, worked out from the fader curve

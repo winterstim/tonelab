@@ -53,6 +53,10 @@ func validateTrack(track int) error {
 // than a different name.
 var ErrValueUnknown = errors.New("daw: value not reported by the DAW yet")
 
+// ErrDAWBlocked means FL refused a script call because a dialog is open
+// (for example the "what to record" prompt the first record press shows).
+var ErrDAWBlocked = errors.New("FL Studio has a dialog open and refuses script changes until it is closed; ask the user to close it in FL, then retry")
+
 func key(track int, param string) string {
 	return fmt.Sprintf("%d/%s", track, param)
 }

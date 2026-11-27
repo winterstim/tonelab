@@ -353,7 +353,7 @@ func failure(code, message string) *mcp.CallToolResult {
 // start, and a person who added Tonelab to Claude should not first be sent
 // to edit a file.
 func load(path string) (config.Config, error) {
-	settings, wrote, err := config.LoadOrTemplate(path)
+	settings, wrote, err := config.LoadOrTemplateWithoutKeys(path)
 	if wrote {
 		log.Printf("[tonelab] no settings yet; wrote %s and starting with them", path)
 	}

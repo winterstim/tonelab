@@ -20,7 +20,7 @@ func TestDemoServesMCPWithoutMIDI(t *testing.T) {
 	state := filepath.Join(t.TempDir(), "state.json")
 	fixture := "../../eval/sessions/basic.json"
 	cmd := exec.CommandContext(ctx, "go", "run", ".", "-demo", "-demo-session", fixture, "-demo-state-out", state) // #nosec G204 -- The test supplies the Go executable and its arguments.
-	cmd.Env = append(os.Environ(), "TONELAB_CONFIG="+filepath.Join(t.TempDir(), "config.json"))
+	cmd.Env = append(os.Environ(), "TONELAB_KEYCHAIN=off", "TONELAB_CONFIG="+filepath.Join(t.TempDir(), "config.json"))
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)

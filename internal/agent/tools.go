@@ -389,9 +389,19 @@ type Applied struct {
 	// Confirmed is what the DAW reported after the change. Absent when the
 	// DAW does not report this parameter, which is not a failure but is
 	// something the model must not present as confirmation.
-	Confirmed any    `json:"confirmed,omitempty"`
+	Confirmed any    `json:"confirmed_value,omitempty"`
 	ReadBack  any    `json:"read_back,omitempty"`
 	Note      string `json:"note,omitempty"`
+}
+
+// MarshalJSON adds a boolean "confirmed". Without it a confirmed value of
+// false (an unmute) read as a failed write to the model.
+func (a Applied) MarshalJSON() ([]byte, error) {
+	type plain Applied
+	return json.Marshal(struct {
+		plain
+		IsConfirmed bool `json:"confirmed"`
+	}{plain(a), a.Confirmed != nil})
 }
 
 // confirm reads the value back so the model's answer rests on the DAW's

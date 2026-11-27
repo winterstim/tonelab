@@ -117,6 +117,29 @@ func (f *FLStudio) SetMixerEQ(track, band int, gain, freq, bandwidth *float64) e
 	return err
 }
 
+// SetMixerEQUnits sets band gain in dB and/or frequency in Hz. FL exposes
+// only normalized setters, so the script searches FL's own unit readings.
+func (f *FLStudio) SetMixerEQUnits(track, band int, gainDB, freqHz *float64) error {
+	if err := validateTrack(track); err != nil {
+		return err
+	}
+	if band < 1 || band > 3 {
+		return fmt.Errorf("%w, got %d", ErrInvalidEQBand, band)
+	}
+	if gainDB == nil && freqHz == nil {
+		return fmt.Errorf("%w: specify gain_db or frequency_hz", ErrParamKind)
+	}
+	req := map[string]any{"op": "mixeq_set", "track": track, "band": band - 1}
+	if gainDB != nil {
+		req["gain_db"] = *gainDB
+	}
+	if freqHz != nil {
+		req["frequency_hz"] = *freqHz
+	}
+	_, err := f.ask(flReplyTimeout, req)
+	return err
+}
+
 // LinkTrackToChannel links a 1-based channel rack slot to a 1-based mixer track.
 func (f *FLStudio) LinkTrackToChannel(track, channel int) error {
 	if err := validateTrack(track); err != nil {

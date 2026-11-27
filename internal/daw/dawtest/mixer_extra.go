@@ -201,3 +201,17 @@ func (f *Fake) LinkTrackToChannel(track, channel int) error {
 	}
 	return nil
 }
+
+// SetMixerEQUnits inverts the fake's dB and Hz curves and sets normalized values.
+func (f *Fake) SetMixerEQUnits(track, band int, gainDB, freqHz *float64) error {
+	var gain, freq *float64
+	if gainDB != nil {
+		g := math.Min(1, math.Max(0, *gainDB/36.0+0.5))
+		gain = &g
+	}
+	if freqHz != nil {
+		fr := math.Min(1, math.Max(0, math.Log(*freqHz/20.0)/math.Log(1000.0)))
+		freq = &fr
+	}
+	return f.SetMixerEQ(track, band, gain, freq, nil)
+}

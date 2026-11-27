@@ -118,7 +118,15 @@ func Path() (string, error) {
 // Load reads and validates the file. A missing file is a first run rather than
 // a fault, so a template is written and the user is pointed at it: an error
 // about a path they have never seen is a dead end.
-func Load(path string) (Config, error) {
+func Load(path string) (Config, error) { return load(path, true) }
+
+// LoadWithoutKeys is Load for a process that never calls the model or the
+// search service itself, such as the MCP server, whose host brings the
+// model. It leaves the credential store alone, so starting it never asks
+// for the keychain password.
+func LoadWithoutKeys(path string) (Config, error) { return load(path, false) }
+
+func load(path string, withKeys bool) (Config, error) {
 	body, err := os.ReadFile(path) // #nosec G304 -- The local operator may select a config file outside the default directory.
 	if errors.Is(err, os.ErrNotExist) {
 		if writeErr := writeTemplate(path); writeErr != nil {
@@ -143,14 +151,7 @@ func Load(path string) (Config, error) {
 	if loaded.Search.Provider != "" && !slices.Contains(search.Providers(), loaded.Search.Provider) {
 		loaded.Search = Search{}
 	}
-	// Keys found in the file come from older versions. Move them into the
-	// credential store and rewrite the file without them.
-	if loaded.LLM.APIKey != "" || loaded.Search.APIKey != "" {
-		if err := migrateKeys(path, loaded); err != nil {
-			return Config{}, fmt.Errorf("config: %w", err)
-		}
-	}
-	if err := loaded.fillKeys(); err != nil {
+	if err := loaded.resolveKeys(path, withKeys); err != nil {
 		return Config{}, fmt.Errorf("config: %w", err)
 	}
 	if err := loaded.validate(); err != nil {
@@ -167,6 +168,20 @@ const (
 	LLMKeyEnv     = "TONELAB_API_KEY"
 	SearchKeyEnv  = "TONELAB_SEARCH_API_KEY"
 )
+
+// resolveKeys moves keys an older version left in the file into the
+// credential store, then, if asked, fills the keys from the store.
+func (c *Config) resolveKeys(path string, withKeys bool) error {
+	if c.LLM.APIKey != "" || c.Search.APIKey != "" {
+		if err := migrateKeys(path, *c); err != nil {
+			return err
+		}
+	}
+	if !withKeys {
+		return nil
+	}
+	return c.fillKeys()
+}
 
 func (c *Config) fillKeys() error {
 	if c.LLM.APIKey == "" {
@@ -244,10 +259,20 @@ func (e *FirstRunError) Error() string {
 // such as the MCP server, starts at once rather than sending the person to
 // edit a file first.
 func LoadOrTemplate(path string) (settings Config, wrote bool, err error) {
-	settings, err = Load(path)
+	return loadOrTemplate(path, true)
+}
+
+// LoadOrTemplateWithoutKeys is LoadOrTemplate that, like LoadWithoutKeys,
+// never reads the credential store.
+func LoadOrTemplateWithoutKeys(path string) (settings Config, wrote bool, err error) {
+	return loadOrTemplate(path, false)
+}
+
+func loadOrTemplate(path string, withKeys bool) (settings Config, wrote bool, err error) {
+	settings, err = load(path, withKeys)
 	var first *FirstRunError
 	if errors.As(err, &first) {
-		settings, err = Load(path)
+		settings, err = load(path, withKeys)
 		return settings, err == nil, err
 	}
 	return settings, false, err

@@ -80,6 +80,17 @@ func prepareChannelLevelProp(v channelWriteArgs) (channelPropSpec, *Result) {
 		if errRes != nil {
 			return channelPropSpec{}, errRes
 		}
+		if v.DB != nil {
+			db := *v.DB
+			return channelPropSpec{
+				apply:    func(c daw.ChannelClient) error { return c.SetChannelVolumeDB(v.Channel, db) },
+				matches:  func(ch daw.Channel) bool { return absDiff(ch.VolumeDB, db) <= 0.1 },
+				oldValue: func(ch daw.Channel) any { return ch.Volume },
+				restore: func(c daw.ChannelClient, old daw.Channel, _ []daw.Channel) bool {
+					return c.SetChannelVolume(v.Channel, old.Volume) == nil
+				},
+			}, nil
+		}
 		return channelPropSpec{
 			apply:    func(c daw.ChannelClient) error { return c.SetChannelVolume(v.Channel, norm) },
 			matches:  func(ch daw.Channel) bool { return absDiff(ch.Volume, norm) <= 0.01 },

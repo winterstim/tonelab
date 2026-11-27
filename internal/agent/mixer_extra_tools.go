@@ -26,6 +26,8 @@ type mixerExtraWriteArgs struct {
 	Gain      *float64 `json:"gain"`
 	Frequency *float64 `json:"frequency"`
 	Bandwidth *float64 `json:"bandwidth"`
+	GainDB    *float64 `json:"gain_db"`
+	FreqHz    *float64 `json:"frequency_hz"`
 	Channel   int      `json:"channel_id"`
 }
 
@@ -57,16 +59,18 @@ func mixerExtraDefinitions(trackProp map[string]any) []Tool {
 						"type": "string",
 						"enum": []string{"rename", "color", "armed", "stereo_sep", "polarity", "swap_channels", "slots_enabled", "eq", "link_channel"},
 					},
-					"track_id":   trackProp,
-					"name":       map[string]any{"type": "string"},
-					"color":      map[string]any{"type": "string", "description": "Hex color as #RRGGBB"},
-					"enabled":    map[string]any{"type": "boolean"},
-					"value":      map[string]any{"type": "number", "minimum": -1, "maximum": 1},
-					"band":       map[string]any{"type": "integer", "minimum": 1, "maximum": 3},
-					"gain":       map[string]any{"type": "number", "minimum": 0, "maximum": 1},
-					"frequency":  map[string]any{"type": "number", "minimum": 0, "maximum": 1},
-					"bandwidth":  map[string]any{"type": "number", "minimum": 0, "maximum": 1},
-					"channel_id": map[string]any{"type": "integer", "minimum": 1},
+					"track_id":     trackProp,
+					"name":         map[string]any{"type": "string"},
+					"color":        map[string]any{"type": "string", "description": "Hex color as #RRGGBB"},
+					"enabled":      map[string]any{"type": "boolean"},
+					"value":        map[string]any{"type": "number", "minimum": -1, "maximum": 1},
+					"band":         map[string]any{"type": "integer", "minimum": 1, "maximum": 3},
+					"gain":         map[string]any{"type": "number", "minimum": 0, "maximum": 1},
+					"frequency":    map[string]any{"type": "number", "minimum": 0, "maximum": 1},
+					"bandwidth":    map[string]any{"type": "number", "minimum": 0, "maximum": 1},
+					"gain_db":      map[string]any{"type": "number", "minimum": -18, "maximum": 18, "description": "EQ band gain in dB"},
+					"frequency_hz": map[string]any{"type": "number", "minimum": 20, "maximum": 20000, "description": "EQ band frequency in Hz"},
+					"channel_id":   map[string]any{"type": "integer", "minimum": 1},
 				},
 				"required": []string{"action", "track_id"},
 			},
@@ -124,16 +128,8 @@ func (t *Tools) callMixerExtraWrite(ctx context.Context, args json.RawMessage) R
 }
 
 func (t *Tools) callMixerEQWrite(ctx context.Context, source daw.MixerExtraClient, v mixerExtraWriteArgs) Result {
-	if v.Band < 1 || v.Band > 3 {
-		return invalidArguments("EQ band must be between 1 and 3.")
-	}
-	if v.Gain == nil && v.Frequency == nil && v.Bandwidth == nil {
-		return invalidArguments("Specify at least one of gain, frequency, or bandwidth.")
-	}
-	for _, ptr := range []*float64{v.Gain, v.Frequency, v.Bandwidth} {
-		if ptr != nil && (*ptr < 0 || *ptr > 1 || math.IsNaN(*ptr)) {
-			return invalidArguments("EQ values must be between 0 and 1.")
-		}
+	if res := validateEQArgs(v); res != nil {
+		return *res
 	}
 	if t.dryRun {
 		return Result{Value: Planned{Description: fmt.Sprintf("update track %d EQ band %d", v.Track, v.Band)}}
@@ -143,7 +139,7 @@ func (t *Tools) callMixerEQWrite(ctx context.Context, source daw.MixerExtraClien
 		return failure("value_unknown", fmt.Sprintf("cannot read EQ band %d: %v", v.Band, err))
 	}
 	oldBand := priorBands[v.Band-1]
-	if err := source.SetMixerEQ(v.Track, v.Band, v.Gain, v.Frequency, v.Bandwidth); err != nil {
+	if err := applyEQ(source, v); err != nil {
 		return failure("daw_command_failed", err.Error())
 	}
 	afterBands, err := source.MixerEQ(v.Track, confirmTimeout)
@@ -160,6 +156,55 @@ func (t *Tools) callMixerEQWrite(ctx context.Context, source daw.MixerExtraClien
 	return Result{Value: map[string]any{"track_id": v.Track, "action": "eq", "confirmed": confirmed, "undoable": true, "read_back": afterBands}}
 }
 
+func validateEQArgs(v mixerExtraWriteArgs) *Result {
+	if v.Band < 1 || v.Band > 3 {
+		res := invalidArguments("EQ band must be between 1 and 3.")
+		return &res
+	}
+	if v.Gain == nil && v.Frequency == nil && v.Bandwidth == nil && v.GainDB == nil && v.FreqHz == nil {
+		res := invalidArguments("Specify at least one of gain_db, frequency_hz, gain, frequency, or bandwidth.")
+		return &res
+	}
+	if (v.Gain != nil && v.GainDB != nil) || (v.Frequency != nil && v.FreqHz != nil) {
+		res := invalidArguments("Use either the dB/Hz field or the 0..1 field for each EQ value, not both.")
+		return &res
+	}
+	if res := validateEQUnits(v); res != nil {
+		return res
+	}
+	for _, ptr := range []*float64{v.Gain, v.Frequency, v.Bandwidth} {
+		if ptr != nil && (*ptr < 0 || *ptr > 1 || math.IsNaN(*ptr)) {
+			res := invalidArguments("EQ values must be between 0 and 1.")
+			return &res
+		}
+	}
+	return nil
+}
+
+func validateEQUnits(v mixerExtraWriteArgs) *Result {
+	if v.GainDB != nil && (*v.GainDB < -18 || *v.GainDB > 18) {
+		res := invalidArguments("gain_db must be between -18 and 18.")
+		return &res
+	}
+	if v.FreqHz != nil && (*v.FreqHz < 20 || *v.FreqHz > 20000) {
+		res := invalidArguments("frequency_hz must be between 20 and 20000.")
+		return &res
+	}
+	return nil
+}
+
+func applyEQ(source daw.MixerExtraClient, v mixerExtraWriteArgs) error {
+	if v.Gain != nil || v.Frequency != nil || v.Bandwidth != nil {
+		if err := source.SetMixerEQ(v.Track, v.Band, v.Gain, v.Frequency, v.Bandwidth); err != nil {
+			return err
+		}
+	}
+	if v.GainDB != nil || v.FreqHz != nil {
+		return source.SetMixerEQUnits(v.Track, v.Band, v.GainDB, v.FreqHz)
+	}
+	return nil
+}
+
 func eqMatches(got daw.MixerEQBand, v mixerExtraWriteArgs) bool {
 	if v.Gain != nil && absDiff(got.Gain, *v.Gain) > 0.02 {
 		return false
@@ -168,6 +213,12 @@ func eqMatches(got daw.MixerEQBand, v mixerExtraWriteArgs) bool {
 		return false
 	}
 	if v.Bandwidth != nil && absDiff(got.Bandwidth, *v.Bandwidth) > 0.02 {
+		return false
+	}
+	if v.GainDB != nil && absDiff(got.GainDB, *v.GainDB) > 0.2 {
+		return false
+	}
+	if v.FreqHz != nil && absDiff(got.FrequencyHz, *v.FreqHz) > *v.FreqHz*0.01 {
 		return false
 	}
 	return true

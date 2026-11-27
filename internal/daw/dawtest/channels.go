@@ -177,6 +177,15 @@ func (f *Fake) SetChannelVolume(channel int, value float64) error {
 	return nil
 }
 
+// SetChannelVolumeDB sets channel volume in dB using the mixer curve.
+func (f *Fake) SetChannelVolumeDB(channel int, db float64) error {
+	value, err := daw.VolumeFromDB(db)
+	if err != nil {
+		return err
+	}
+	return f.SetChannelVolume(channel, value)
+}
+
 // SetChannelPan sets normalized channel pan (0..1, center 0.5).
 func (f *Fake) SetChannelPan(channel int, value float64) error {
 	if err := valid(value); err != nil {

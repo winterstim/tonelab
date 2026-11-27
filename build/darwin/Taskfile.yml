@@ -173,7 +173,10 @@ tasks:
     summary: Ad-hoc signs the app bundle (macOS only)
     internal: true
     cmds:
-      - codesign --force --deep --sign - "{{.BIN_DIR}}/{{.APP_NAME}}.app"
+      # An ad-hoc signature's default requirement is the build's hash, so the
+      # keychain treated every rebuild as a new app and asked for the
+      # password again. Requiring only the identifier keeps "Always Allow".
+      - codesign --force --deep --sign - --identifier com.tonelab.app -r='designated => identifier "com.tonelab.app"' "{{.BIN_DIR}}/{{.APP_NAME}}.app"
 
   codesign:skip:
     summary: Skips codesigning when cross-compiling

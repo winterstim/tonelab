@@ -53,6 +53,8 @@ type MixerExtraClient interface {
 	MixerEQ(track int, timeout time.Duration) ([]MixerEQBand, error)
 	// SetMixerEQ sets normalized gain, frequency, and/or bandwidth (0..1) on 1-based band 1..3.
 	SetMixerEQ(track, band int, gain, freq, bandwidth *float64) error
+	// SetMixerEQUnits sets band gain in dB and/or frequency in Hz as FL reports them.
+	SetMixerEQUnits(track, band int, gainDB, freqHz *float64) error
 	// LinkTrackToChannel links a 1-based channel to a 1-based mixer track.
 	LinkTrackToChannel(track, channel int) error
 }

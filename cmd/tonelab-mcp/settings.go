@@ -55,7 +55,7 @@ func joined(names []string) string { return strings.Join(names, ", ") }
 // settingsService reads and writes the file only: no agent runs here, so
 // there is nothing to reconfigure, and the next start reads the change.
 func settingsService(path string) *app.SettingsService {
-	if _, _, err := config.LoadOrTemplate(path); err != nil {
+	if _, _, err := config.LoadOrTemplateWithoutKeys(path); err != nil {
 		fail(err)
 	}
 	return app.NewSettingsService(path, nil, nil, nil)

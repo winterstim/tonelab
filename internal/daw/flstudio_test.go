@@ -3,6 +3,7 @@ package daw_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"math"
 	"reflect"
 	"strings"
@@ -22,6 +23,7 @@ import (
 // a read straight after the set can still show the old value), and
 // answers volume at once. Effects sit in numbered slots with gaps.
 type fakeFL struct {
+	blocked bool // FL refuses script calls while a dialog is open
 	playing bool
 	routes  map[[2]int]float64
 	mu      sync.Mutex
@@ -239,6 +241,9 @@ func (f *fakeFL) later(apply func()) {
 }
 
 func (f *fakeFL) handle(r map[string]any) map[string]any {
+	if f.blocked {
+		return map[string]any{"error": "Operation unsafe at current time"}
+	}
 	num := func(k string) int { v, _ := r[k].(float64); return int(v) }
 	switch r["op"] {
 	case "ping":
@@ -771,5 +776,15 @@ func TestNativeDBWriteContract(t *testing.T) {
 				t.Fatalf("actual: %v dB, %v", db, err)
 			}
 		})
+	}
+}
+
+func TestFLStudioReportsAnOpenDialog(t *testing.T) {
+	t.Parallel()
+	client, fl := newFL(t)
+	fl.blocked = true
+	_, err := client.GetParam(1, "volume")
+	if !errors.Is(err, daw.ErrDAWBlocked) {
+		t.Fatalf("got %v, want ErrDAWBlocked so the agent tells the user to close the FL dialog", err)
 	}
 }

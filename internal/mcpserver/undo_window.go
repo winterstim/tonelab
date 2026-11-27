@@ -25,16 +25,14 @@ func (w *UndoWindow) Call(ctx context.Context, now time.Time, scriptID, name str
 	if scriptID != "" {
 		ctx = agent.ScriptWrites(ctx, scriptID)
 	}
-	switch name {
-	case "set_param", "set_plugin_param", "set_send_level", "remove_send":
-		if scriptID != "" {
-			w.group = nil
-			return invoke(ctx, name, args)
-		}
-	case "undo", "run_script":
+	// Every tool goes through the window: reads record nothing, so only
+	// calls that actually write join or start a group.
+	switch {
+	case name == "undo" || name == "run_script":
 		w.group = nil
 		return invoke(ctx, name, args)
-	default:
+	case scriptID != "":
+		w.group = nil
 		return invoke(ctx, name, args)
 	}
 	group := w.group

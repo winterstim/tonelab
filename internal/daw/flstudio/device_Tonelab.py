@@ -50,6 +50,27 @@ CHANNEL_TYPES = {
 }
 
 
+def search_normalized(set_value, read_units, want):
+    # FL setters take 0..1 while its getters report dB or Hz on curves the
+    # stubs do not document; bisect on FL's own reading (monotonic).
+    lo, hi = 0.0, 1.0
+    for _ in range(30):
+        mid = (lo + hi) / 2
+        set_value(mid)
+        if float(read_units()) < want:
+            lo = mid
+        else:
+            hi = mid
+    set_value(hi)
+
+
+def current_tempo_bpm():
+    # FL 2026 returns tempo in thousandths of a BPM even with asInt=False,
+    # despite the stubs documenting a plain float.
+    t = float(mixer.getCurrentTempo(False))
+    return t / 1000.0 if t > 1000 else t
+
+
 def channel_snapshot(ch):
     ctype = int(channels.getChannelType(ch))
     return {
@@ -83,6 +104,11 @@ def _set_channel_field(ch, param, request):
         channels.setTargetFxTrack(ch, target)
     elif param == "volume":
         channels.setChannelVolume(ch, float(val))
+    elif param == "volume_db":
+        # Channel faders use a different curve from mixer faders, so search
+        # FL's own dB reading instead of converting with the mixer formula.
+        search_normalized(lambda v: channels.setChannelVolume(ch, v),
+                          lambda: channels.getChannelVolume(ch, True), float(val))
     elif param == "pan":
         channels.setChannelPan(ch, float(val))
     elif param == "pitch":
@@ -234,6 +260,16 @@ def handle_playlist(op, request):
     return {"error": "unknown playlist op %r" % op}
 
 
+def marker_names():
+    out = []
+    for i in range(128):
+        name = arrangement.getMarkerName(i)
+        if not name:
+            break
+        out.append(name)
+    return out
+
+
 def handle_markers(op, request):
     if op == "markers":
         out = []
@@ -243,11 +279,29 @@ def handle_markers(op, request):
                 break
             out.append({"index": i, "name": name})
         return {"markers": out}
+    # addAutoTimeMarker toggles: on a tick that already has a marker it
+    # deletes that marker instead of adding one, and FL exposes no marker
+    # times, so compare names before and after to tell what happened.
     if op == "marker_add":
         name = str(request.get("name", ""))
         ticks = request.get("ticks", None)
         t = int(ticks) if ticks is not None else int(arrangement.currentTime(0))
+        before = marker_names()
         arrangement.addAutoTimeMarker(t, name)
+        after = marker_names()
+        if len(after) < len(before):
+            removed = [n for n in before if n not in after or before.count(n) > after.count(n)]
+            old = removed[0] if removed else ""
+            arrangement.addAutoTimeMarker(t, old)
+            return {"error": "marker exists at that position: %r" % old}
+        return {"ok": True, "ticks": t}
+    if op == "marker_remove":
+        t = int(request.get("ticks", -1))
+        probe = "tonelab-remove-probe"
+        arrangement.addAutoTimeMarker(t, probe)
+        if probe in marker_names():
+            arrangement.addAutoTimeMarker(t, probe)
+            return {"error": "no marker at that position"}
         return {"ok": True}
     if op == "marker_jump":
         delta = int(request.get("delta", 0))
@@ -260,7 +314,12 @@ def handle_markers(op, request):
 
 def handle_transport_set(op, request):
     if op == "trset_pos":
-        transport.setSongPos(float(request.get("position", 0.0)))
+        if "ticks" in request:
+            # Absolute ticks (mode 2) work even when the song is empty, where
+            # fractional positions always collapse to 0.
+            transport.setSongPos(int(request["ticks"]), 2)
+        else:
+            transport.setSongPos(float(request.get("position", 0.0)))
         return {"ok": True}
     if op == "trset_loop":
         want = 1 if request.get("mode") == "song" else 0
@@ -348,6 +407,12 @@ def handle_mixer_extra(op, track, request):
             mixer.setEqFrequency(track, b, float(request["frequency"]))
         if "bandwidth" in request:
             mixer.setEqBandwidth(track, b, float(request["bandwidth"]))
+        if "gain_db" in request:
+            search_normalized(lambda v: mixer.setEqGain(track, b, v),
+                              lambda: mixer.getEqGain(track, b, 1), float(request["gain_db"]))
+        if "frequency_hz" in request:
+            search_normalized(lambda v: mixer.setEqFrequency(track, b, v),
+                              lambda: mixer.getEqFrequency(track, b, 1), float(request["frequency_hz"]))
         return {"ok": True}
     if op == "mixlink":
         ch = int(request.get("channel", -1))
@@ -363,8 +428,15 @@ def handle_mixer_extra(op, track, request):
 def handle_plugin_control(op, request):
     index = int(request.get("index", -1))
     slot = int(request.get("slot", -1))
+    if op == "plugwindow" and slot < 0:
+        # Any channel has an editor window, including FL's built-in Sampler,
+        # which plugins.isValid does not count as a plugin.
+        if index < 0 or index >= channels.channelCount():
+            return {"error": "no such channel"}
+        channels.showEditor(index, 1 if bool(request.get("visible", True)) else 0)
+        return {"ok": True}
     if not plugins.isValid(index, slot):
-        return {"error": "no such plugin"}
+        return {"error": "no plugin with presets at that channel or slot"}
     if op == "plugpresets":
         return {"count": int(plugins.getPresetCount(index, slot))}
     if op == "plugpreset_step":
@@ -376,9 +448,6 @@ def handle_plugin_control(op, request):
         return {"ok": True}
     if op == "plugwindow":
         vis = bool(request.get("visible", True))
-        if slot < 0:
-            channels.showEditor(index, 1 if vis else 0)
-            return {"ok": True}
         if not vis:
             return {"error": "FL Studio cannot hide mixer FX plugin windows via scripting"}
         mixer.focusEditor(index, slot)
@@ -438,9 +507,11 @@ def handle(request):
         return {
             "playing": bool(transport.isPlaying()),
             "position": float(transport.getSongPos()),
+            "position_ticks": int(transport.getSongPos(2)),
+            "ppq": int(general.getRecPPQ()),
             "loop_mode": "song" if transport.getLoopMode() == 1 else "pattern",
             "recording": bool(transport.isRecording()),
-            "tempo_bpm": float(mixer.getCurrentTempo(False)),
+            "tempo_bpm": current_tempo_bpm(),
             "metronome": bool(ui.isMetronomeEnabled()),
             "precount": bool(ui.isPrecountEnabled()),
         }
@@ -458,10 +529,11 @@ def handle(request):
         return handle_channel(op, request)
     if op.startswith("pat"):
         return handle_pattern(op, request)
-    if op.startswith("pl"):
-        return handle_playlist(op, request)
+    # "plug" must come before "pl": the playlist prefix would swallow it.
     if op.startswith("plug"):
         return handle_plugin_control(op, request)
+    if op.startswith("pl"):
+        return handle_playlist(op, request)
     if op.startswith("ui"):
         return handle_ui(op, request)
     track = int(request.get("track", -1))

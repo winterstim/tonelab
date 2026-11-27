@@ -57,6 +57,8 @@ type ChannelClient interface {
 	SetChannelTargetTrack(channel, track int) error
 	// SetChannelVolume sets normalized channel volume (0.0 to 1.0).
 	SetChannelVolume(channel int, value float64) error
+	// SetChannelVolumeDB sets channel volume to a level in dB as FL reports it.
+	SetChannelVolumeDB(channel int, db float64) error
 	// SetChannelPan sets normalized channel pan (0.0 left, 0.5 center, 1.0 right).
 	SetChannelPan(channel int, value float64) error
 	// SetChannelPitch sets channel pitch bend (-1..1) or cents offset (when cents is true).

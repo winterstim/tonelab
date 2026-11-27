@@ -75,8 +75,17 @@ type AppliedFX struct {
 	Param     int      `json:"param_id"`
 	Name      string   `json:"name"`
 	Requested float64  `json:"requested"`
-	Confirmed *float64 `json:"confirmed,omitempty"`
+	Confirmed *float64 `json:"confirmed_value,omitempty"`
 	Note      string   `json:"note,omitempty"`
+}
+
+// MarshalJSON adds a boolean "confirmed", matching Applied.
+func (a AppliedFX) MarshalJSON() ([]byte, error) {
+	type plain AppliedFX
+	return json.Marshal(struct {
+		plain
+		IsConfirmed bool `json:"confirmed"`
+	}{plain(a), a.Confirmed != nil})
 }
 
 // ReadFX pairs a plugin control's numeric setting with its DAW display text.

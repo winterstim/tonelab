@@ -65,3 +65,32 @@ func TestEnvironmentOverridesStore(t *testing.T) {
 		t.Fatalf("got %q %v", got.LLM.APIKey, err)
 	}
 }
+
+type refusingStore struct{ t *testing.T }
+
+func (s refusingStore) Get(name string) (string, error) {
+	s.t.Errorf("credential store read %q; the MCP server must not touch the keychain", name)
+	return "", secrets.ErrNotFound
+}
+func (s refusingStore) Set(string, string) error { return nil }
+func (s refusingStore) Delete(string) error      { return nil }
+
+// The MCP server is restarted by hosts and by every rebuild; reading the
+// keychain there asked for the password each time for keys it never uses.
+func TestLoadWithoutKeysNeverReadsTheStore(t *testing.T) {
+	old := secrets.Default
+	secrets.Default = refusingStore{t}
+	defer func() { secrets.Default = old }()
+
+	path := filepath.Join(t.TempDir(), "config.json")
+	body := `{"llm":{"base_url":"http://localhost:11434/v1","model":"m"},"daw":{"backend":"flstudio"}}`
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := config.LoadWithoutKeys(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := config.LoadOrTemplateWithoutKeys(path); err != nil {
+		t.Fatal(err)
+	}
+}

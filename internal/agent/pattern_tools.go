@@ -197,6 +197,26 @@ func readPriorPattern(source daw.PatternClient, target int) (daw.Pattern, int, e
 	return pat, active, nil
 }
 
+func patternSelectSpec(v patternWriteArgs) patternPropSpec {
+	enabled := true
+	if v.Enabled != nil {
+		enabled = *v.Enabled
+	}
+	return patternPropSpec{
+		apply:    func(c daw.PatternClient) error { return c.SelectPattern(v.Pattern, enabled) },
+		matches:  func(p daw.Pattern) bool { return p.Selected == enabled },
+		oldValue: func(p daw.Pattern, _ int) any { return p.Selected },
+		// FL also makes a selected pattern the active one, so undo
+		// returns to the previously active pattern as well.
+		restore: func(c daw.PatternClient, old daw.Pattern, active int) bool {
+			if active > 0 && active != v.Pattern && c.JumpToPattern(active) != nil {
+				return false
+			}
+			return c.SelectPattern(v.Pattern, old.Selected) == nil
+		},
+	}
+}
+
 type patternPropSpec struct {
 	apply    func(daw.PatternClient) error
 	matches  func(daw.Pattern) bool
@@ -207,18 +227,7 @@ type patternPropSpec struct {
 func preparePatternWrite(v patternWriteArgs) (patternPropSpec, *Result) {
 	switch v.Action {
 	case "select":
-		enabled := true
-		if v.Enabled != nil {
-			enabled = *v.Enabled
-		}
-		return patternPropSpec{
-			apply:    func(c daw.PatternClient) error { return c.SelectPattern(v.Pattern, enabled) },
-			matches:  func(p daw.Pattern) bool { return p.Selected == enabled },
-			oldValue: func(p daw.Pattern, _ int) any { return p.Selected },
-			restore: func(c daw.PatternClient, old daw.Pattern, _ int) bool {
-				return c.SelectPattern(v.Pattern, old.Selected) == nil
-			},
-		}, nil
+		return patternSelectSpec(v), nil
 	case "jump":
 		return patternPropSpec{
 			apply:    func(c daw.PatternClient) error { return c.JumpToPattern(v.Pattern) },

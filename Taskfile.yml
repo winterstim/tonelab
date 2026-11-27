@@ -55,6 +55,10 @@ tasks:
     cmds:
       - for: ["tonelab-cli", "tonelab-mcp"]
         cmd: go build -trimpath -ldflags="-w -s -X github.com/winterstim/tonelab/internal/version.Version={{.VERSION}}" -o {{.BIN_DIR}}/{{.ITEM}} ./cmd/{{.ITEM}}
+      # Same stable signature as the app (see darwin codesign:adhoc), so a
+      # rebuilt binary keeps its keychain access.
+      - for: ["tonelab-cli", "tonelab-mcp"]
+        cmd: '{{if eq OS "darwin"}}codesign --force --sign - --identifier com.tonelab.{{.ITEM}} -r=''designated => identifier "com.tonelab.{{.ITEM}}"'' {{.BIN_DIR}}/{{.ITEM}}{{else}}true{{end}}' 
 
   release:
     summary: Builds macOS release artifacts into bin/release. Tag first, so VERSION is the tag.

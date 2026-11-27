@@ -21,6 +21,7 @@ type Session struct {
 	PlaylistTracks []PlaylistTrack `json:"playlist_tracks,omitempty"`
 	Markers        []string        `json:"markers,omitempty"`
 	Position       float64         `json:"position,omitempty"`
+	PositionTicks  int             `json:"position_ticks,omitempty"`
 	LoopMode       string          `json:"loop_mode,omitempty"`
 	TempoBPM       float64         `json:"tempo_bpm,omitempty"`
 	Recording      bool            `json:"recording,omitempty"`
@@ -117,6 +118,7 @@ type Fake struct {
 	patternCount     int
 	channelEditors   map[int]bool
 	markerCursor     int
+	markerTicks      map[int]string
 	playbackSpeed    float64
 	windows          map[string]*daw.WindowInfo
 	hintMsg          string
@@ -568,13 +570,16 @@ func (f *Fake) TransportState(timeout time.Duration) (daw.TransportState, error)
 		tempo = 120
 	}
 	return daw.TransportState{
-		Playing:   f.playing,
-		Position:  f.session.Position,
-		LoopMode:  mode,
-		Recording: f.session.Recording,
-		TempoBPM:  tempo,
-		Metronome: f.session.Metronome,
-		Precount:  f.session.Precount,
+		PositionTicks: f.session.PositionTicks,
+		PPQ:           fakePPQ,
+		Bar:           daw.BarFromTicks(f.session.PositionTicks, fakePPQ),
+		Playing:       f.playing,
+		Position:      f.session.Position,
+		LoopMode:      mode,
+		Recording:     f.session.Recording,
+		TempoBPM:      tempo,
+		Metronome:     f.session.Metronome,
+		Precount:      f.session.Precount,
 	}, nil
 }
 

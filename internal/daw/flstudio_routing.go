@@ -68,13 +68,18 @@ func (f *FLStudio) TransportState(timeout time.Duration) (TransportState, error)
 	tempoBPM, _ := numeric(reply["tempo_bpm"])
 	metronome, _ := reply["metronome"].(bool)
 	precount, _ := reply["precount"].(bool)
+	ticks, _ := numeric(reply["position_ticks"])
+	ppq, _ := numeric(reply["ppq"])
 	return TransportState{
-		Playing:   playing,
-		Position:  position,
-		LoopMode:  loopMode,
-		Recording: recording,
-		TempoBPM:  tempoBPM,
-		Metronome: metronome,
-		Precount:  precount,
+		PositionTicks: int(ticks),
+		PPQ:           int(ppq),
+		Bar:           BarFromTicks(int(ticks), int(ppq)),
+		Playing:       playing,
+		Position:      position,
+		LoopMode:      loopMode,
+		Recording:     recording,
+		TempoBPM:      tempoBPM,
+		Metronome:     metronome,
+		Precount:      precount,
 	}, nil
 }

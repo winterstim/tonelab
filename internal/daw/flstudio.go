@@ -148,6 +148,9 @@ func (f *FLStudio) askOnce(timeout time.Duration, request map[string]any) (map[s
 	select {
 	case reply := <-waiter:
 		if text, ok := reply["error"].(string); ok {
+			if strings.Contains(text, "Operation unsafe") {
+				return nil, ErrDAWBlocked
+			}
 			return nil, fmt.Errorf("%w: %s", ErrValueUnknown, text)
 		}
 		return reply, nil

@@ -31,7 +31,7 @@ func (f *Fake) Markers(timeout time.Duration) ([]daw.Marker, error) {
 	return out, nil
 }
 
-// AddMarker appends a marker (not undoable).
+// AddMarker appends a marker; like FL, only one marker fits on a tick.
 func (f *Fake) AddMarker(name string, ticks *int) error {
 	if ticks != nil && *ticks < 0 {
 		return fmt.Errorf("%w: ticks must be >= 0", daw.ErrValueOutOfRange)
@@ -39,7 +39,37 @@ func (f *Fake) AddMarker(name string, ticks *int) error {
 	f.reply()
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	at := f.session.PositionTicks
+	if ticks != nil {
+		at = *ticks
+	}
+	if f.markerTicks == nil {
+		f.markerTicks = map[int]string{}
+	}
+	if _, taken := f.markerTicks[at]; taken {
+		return daw.ErrMarkerExists
+	}
+	f.markerTicks[at] = name
 	f.session.Markers = append(f.session.Markers, name)
+	return nil
+}
+
+// RemoveMarkerAt deletes the marker at an absolute tick.
+func (f *Fake) RemoveMarkerAt(ticks int) error {
+	f.reply()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	name, ok := f.markerTicks[ticks]
+	if !ok {
+		return fmt.Errorf("%w: no marker at tick %d", daw.ErrValueOutOfRange, ticks)
+	}
+	delete(f.markerTicks, ticks)
+	for i, m := range f.session.Markers {
+		if m == name {
+			f.session.Markers = append(f.session.Markers[:i], f.session.Markers[i+1:]...)
+			break
+		}
+	}
 	return nil
 }
 
@@ -56,6 +86,22 @@ func (f *Fake) JumpToMarker(delta int, _ bool) error {
 	idx := max(0, min(n-1, f.markerCursor+delta))
 	f.markerCursor = idx
 	f.session.Position = float64(idx) / float64(max(1, n))
+	return nil
+}
+
+// fakePPQ matches FL's default ticks per quarter note.
+const fakePPQ = 96
+
+// SetSongPositionTicks moves playback to an absolute tick.
+func (f *Fake) SetSongPositionTicks(ticks int) error {
+	if ticks < 0 {
+		return fmt.Errorf("%w: ticks must be >= 0", daw.ErrValueOutOfRange)
+	}
+	f.reply()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.snapshot()
+	f.session.PositionTicks = ticks
 	return nil
 }
 
